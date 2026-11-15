@@ -34,10 +34,26 @@ printbridge는 프린터 언어를 전혀 모른다. 업스트림이 IPP를 말�
 
 ## 1. SBC (CUPS) 설정
 
+드라이버는 PrintBridge에 들어 있지 않다. 프린터별 드라이버는 SBC의 CUPS에만 설치하며,
+업데이트도 SBC에서 `apt upgrade`로 한다. 릴레이(망 B)는 드라이버가 바뀌어도 손댈 것이 없다.
+
+USB 프린터를 연결한 뒤 스크립트를 실행하면 프린터를 찾아 드라이버를 고르고 공유 큐를 만든다.
+
 ```sh
-sudo apt install cups cups-filters avahi-daemon printer-driver-escpr
+sudo deploy/sbc-setup.sh --dry-run          # 무엇을 할지만 출력
+sudo deploy/sbc-setup.sh --name EPSON_L3206
+```
+
+**Epson L3206**: 범용 Epson 드라이버(`printer-driver-escpr`, 1.7.17과 1.8.8 확인)의 모델 목록에
+L3200/L3210 시리즈가 없다. 스크립트는 이 경우 같은 본체의 Wi-Fi 모델인 **L3250 시리즈** 항목을
+대신 쓴다. 다른 항목을 쓰려면 `--ppd "L3110 Series"`처럼 지정한다. 새 프린터가 목록에 없으면
+스크립트의 `fallback()`에 한 줄을 추가하면 된다.
+
+이미 잘 인쇄되는 큐가 있다면 다시 만들 필요 없이 공유만 켜면 된다.
+
+```sh
 sudo cupsctl --share-printers --remote-admin
-sudo lpadmin -p EPSON_L3206 -o printer-is-shared=true
+sudo lpadmin -p <큐 이름> -o printer-is-shared=true
 ```
 
 `/etc/cups/cupsd.conf` 에서 VPN 쪽으로도 수신하고, 릴레이의 VPN 주소를 허용한다.
