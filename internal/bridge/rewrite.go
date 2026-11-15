@@ -2,80 +2,54 @@ package bridge
 
 import (
 	"net/url"
-	"strings"
 
 	"github.com/OpenPrinting/goipp"
 )
 
-// The relay exposes every upstream under a path prefix:
+// The relay mirrors the upstream server path for path; only the
+// authority differs:
 //
-//	ipp://relay:631/<id>/printers/Foo  <->  ipp://upstream:631/printers/Foo
-//	ipp://relay:631/<id>/jobs/12       <->  ipp://upstream:631/jobs/12
+//	ipp://relay.local:631/printers/Foo  <->  ipp://10.8.0.1:631/printers/Foo
 //
 // IPP carries absolute URIs inside the message body (printer-uri,
 // job-uri, printer-icons, ...), so both directions must be rewritten or
 // clients end up talking to an address they cannot reach.
 
-func rewritable(scheme string) bool {
-	switch scheme {
-	case "ipp", "ipps", "http", "https":
-		return true
-	}
-	return false
-}
-
-// toUpstream maps a client-side URI to the upstream one. URIs that do
-// not point below /<id>/ are returned unchanged.
-func (p *Printer) toUpstream(s string) string {
-	u, err := url.Parse(s)
-	if err != nil || !rewritable(u.Scheme) {
+// toUpstream maps a client-side ipp/ipps URI to the upstream one. Other
+// schemes (e.g. an http document-uri) are left alone.
+func (u *Upstream) toUpstream(s string) string {
+	p, err := url.Parse(s)
+	if err != nil || (p.Scheme != "ipp" && p.Scheme != "ipps") {
 		return s
 	}
-	rest, ok := stripPrefix(u.Path, p.ID)
-	if !ok {
-		return s
-	}
-	u.Path, u.RawPath = rest, ""
-	u.Host = p.upstream.Host
-	if strings.HasPrefix(u.Scheme, "ipp") {
-		u.Scheme = p.upstream.Scheme
-	} else {
-		u.Scheme = httpScheme(p.upstream.Scheme)
-	}
-	return u.String()
+	p.Scheme, p.Host = u.base.Scheme, u.base.Host
+	return p.String()
 }
 
 // toLocal maps an upstream URI to the one the client must use.
 // clientHost is the authority the client addressed us with; tlsOK tells
-// whether the relay can serve ipps/https.
-func (p *Printer) toLocal(s, clientHost string, tlsOK bool) string {
-	u, err := url.Parse(s)
-	if err != nil || !rewritable(u.Scheme) || !p.knowsHost(u.Hostname()) {
+// whether the relay can serve ipps/https. URIs that do not point at the
+// upstream are returned unchanged.
+func (u *Upstream) toLocal(s, clientHost string, tlsOK bool) string {
+	p, err := url.Parse(s)
+	if err != nil || !u.knowsHost(p.Hostname()) {
 		return s
 	}
-	u.Host = clientHost
-	u.Path, u.RawPath = "/"+p.ID+"/"+strings.TrimPrefix(u.Path, "/"), ""
-	if !tlsOK {
-		switch u.Scheme {
-		case "ipps":
-			u.Scheme = "ipp"
-		case "https":
-			u.Scheme = "http"
+	switch p.Scheme {
+	case "ipp", "http":
+	case "ipps":
+		if !tlsOK {
+			p.Scheme = "ipp"
 		}
+	case "https":
+		if !tlsOK {
+			p.Scheme = "http"
+		}
+	default:
+		return s
 	}
-	return u.String()
-}
-
-// stripPrefix removes "/<id>" from path, reporting whether it was there.
-func stripPrefix(path, id string) (string, bool) {
-	rest, ok := strings.CutPrefix(path, "/"+id)
-	if !ok || (rest != "" && rest[0] != '/') {
-		return "", false
-	}
-	if rest == "" {
-		rest = "/"
-	}
-	return rest, true
+	p.Host = clientHost
+	return p.String()
 }
 
 // rewriteURIs applies f to every uri-typed value in the message,

@@ -22,12 +22,27 @@ type fakePrinter struct {
 	gotDoc     []byte
 	gotHost    string
 	gotChunked bool
+	gotReferer string
 }
 
 func (f *fakePrinter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method == "GET" {
-		w.Header().Set("Content-Type", "image/png")
-		io.WriteString(w, "PNG:"+r.URL.Path)
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), goipp.ContentType) {
+		f.gotHost = r.Host
+		f.gotReferer = r.Header.Get("Referer")
+		switch {
+		case strings.HasSuffix(r.URL.Path, ".png"):
+			w.Header().Set("Content-Type", "image/png")
+			io.WriteString(w, "PNG:"+r.URL.Path)
+		case r.Method == "POST": // admin form
+			b, _ := io.ReadAll(r.Body)
+			f.gotDoc = b
+			w.Header().Set("Location", "https://"+r.Host+"/printers/Test")
+			w.WriteHeader(http.StatusSeeOther)
+		default:
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Add("Set-Cookie", "org.cups.sid=abc; path=/; httponly; secure")
+			io.WriteString(w, `<a href="/admin">Admin</a> <a href="http://`+r.Host+`/jobs">Jobs</a>`)
+		}
 		return
 	}
 	var m goipp.Message
@@ -36,12 +51,22 @@ func (f *fakePrinter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	f.gotHost = r.Host
 	f.gotChunked = r.ContentLength < 0
-	f.gotURI = attrMap(m.Operation)["printer-uri"][0]
+	if u := attrMap(m.Operation)["printer-uri"]; len(u) > 0 {
+		f.gotURI = u[0]
+	}
 	f.gotDoc, _ = io.ReadAll(r.Body)
 
 	resp := goipp.NewResponse(m.Version, goipp.StatusOk, m.RequestID)
 	resp.Operation.Add(goipp.MakeAttribute("attributes-charset", goipp.TagCharset, goipp.String("utf-8")))
 	switch goipp.Op(m.Code) {
+	case 0x4002: // CUPS-Get-Printers
+		for _, q := range []struct{ name, shared string }{{"Test", "true"}, {"Private", "false"}} {
+			var g goipp.Attributes
+			g.Add(goipp.MakeAttribute("printer-uri-supported", goipp.TagURI, goipp.String("ipp://cups-host:631/printers/"+q.name)))
+			g.Add(goipp.MakeAttribute("printer-is-shared", goipp.TagBoolean, goipp.Boolean(q.shared == "true")))
+			resp.Groups = append(resp.Groups, goipp.Group{Tag: goipp.TagPrinterGroup, Attrs: g})
+		}
+		resp.Groups = append(goipp.Groups{{Tag: goipp.TagOperationGroup, Attrs: resp.Operation}}, resp.Groups...)
 	case goipp.OpGetPrinterAttributes:
 		pa := &resp.Printer
 		pa.Add(goipp.MakeAttr("printer-uri-supported", goipp.TagURI,
@@ -66,22 +91,21 @@ func (f *fakePrinter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Write(b)
 }
 
-func setup(t *testing.T, tlsOK bool) (*fakePrinter, *Printer, *httptest.Server) {
+func setup(t *testing.T, tlsOK bool) (*fakePrinter, *Upstream, *httptest.Server) {
 	fp := &fakePrinter{t: t}
-	up := httptest.NewServer(fp)
-	t.Cleanup(up.Close)
-	p := &Printer{ID: "l3206", Upstream: "ipp://" + up.Listener.Addr().String() + "/printers/Test"}
-	if err := p.init(); err != nil {
+	us := httptest.NewServer(fp)
+	t.Cleanup(us.Close)
+	up := &Upstream{URL: "ipp://" + us.Listener.Addr().String()}
+	if err := up.init(); err != nil {
 		t.Fatal(err)
 	}
-	cfg := &Config{Listen: ":631", TLS: tlsOK, Printers: []*Printer{p}}
 	hc := NewUpstreamClient()
-	if _, err := p.Probe(context.Background(), hc); err != nil {
+	if _, err := up.Probe(context.Background(), hc, "/printers/Test"); err != nil {
 		t.Fatal(err)
 	}
-	rs := httptest.NewServer(NewRelay(cfg, hc))
+	rs := httptest.NewServer(NewRelay(up, 631, tlsOK, hc))
 	t.Cleanup(rs.Close)
-	return fp, p, rs
+	return fp, up, rs
 }
 
 func ippPost(t *testing.T, url, host string, op goipp.Op, printerURI string, doc []byte, chunked bool) (*goipp.Message, []byte) {
@@ -115,16 +139,16 @@ func ippPost(t *testing.T, url, host string, op goipp.Op, printerURI string, doc
 
 func TestPrintJobRelay(t *testing.T) {
 	for _, chunked := range []bool{false, true} {
-		fp, p, rs := setup(t, true)
+		fp, up, rs := setup(t, true)
 		doc := bytes.Repeat([]byte("UNIRAST\x00 page data "), 50000) // ~1 MB
-		rm, _ := ippPost(t, rs.URL+"/l3206/printers/Test", "relay.local:631", goipp.OpPrintJob,
-			"ipps://relay.local:631/l3206/printers/Test", doc, chunked)
+		rm, _ := ippPost(t, rs.URL+"/printers/Test", "relay.local:631", goipp.OpPrintJob,
+			"ipps://relay.local:631/printers/Test", doc, chunked)
 
-		if fp.gotURI != p.upstream.String() {
-			t.Errorf("upstream printer-uri = %q, want %q", fp.gotURI, p.upstream)
+		if want := up.base.String() + "/printers/Test"; fp.gotURI != want {
+			t.Errorf("upstream printer-uri = %q, want %q", fp.gotURI, want)
 		}
-		if fp.gotHost != p.upstream.Host {
-			t.Errorf("upstream Host = %q, want %q", fp.gotHost, p.upstream.Host)
+		if fp.gotHost != up.base.Host {
+			t.Errorf("upstream Host = %q, want %q", fp.gotHost, up.base.Host)
 		}
 		if !bytes.Equal(fp.gotDoc, doc) {
 			t.Errorf("document corrupted: got %d bytes, want %d", len(fp.gotDoc), len(doc))
@@ -132,7 +156,7 @@ func TestPrintJobRelay(t *testing.T) {
 		if fp.gotChunked != chunked {
 			t.Errorf("upstream chunked = %v, want %v", fp.gotChunked, chunked)
 		}
-		if got := attrMap(rm.Job)["job-uri"][0]; got != "ipp://relay.local:631/l3206/jobs/7" {
+		if got := attrMap(rm.Job)["job-uri"][0]; got != "ipp://relay.local:631/jobs/7" {
 			t.Errorf("job-uri = %q", got)
 		}
 		if rm.RequestID != 42 {
@@ -144,14 +168,14 @@ func TestPrintJobRelay(t *testing.T) {
 func TestPrinterAttributesRewrite(t *testing.T) {
 	_, _, rs := setup(t, false)
 	// Host header without a port: the listen port must be filled in.
-	rm, _ := ippPost(t, rs.URL+"/l3206/printers/Test", "192.168.5.9", goipp.OpGetPrinterAttributes,
-		"ipp://192.168.5.9/l3206/printers/Test", nil, false)
+	rm, _ := ippPost(t, rs.URL+"/printers/Test", "192.168.5.9", goipp.OpGetPrinterAttributes,
+		"ipp://192.168.5.9/printers/Test", nil, false)
 	a := attrMap(rm.Printer)
-	want := []string{"ipp://192.168.5.9:631/l3206/printers/Test", "ipp://192.168.5.9:631/l3206/printers/Test"} // ipps downgraded: TLS off
+	want := []string{"ipp://192.168.5.9:631/printers/Test", "ipp://192.168.5.9:631/printers/Test"} // ipps downgraded: TLS off
 	if got := a["printer-uri-supported"]; strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("printer-uri-supported = %q", got)
 	}
-	if got := a["printer-icons"][0]; got != "http://192.168.5.9:631/l3206/icons/Test.png" {
+	if got := a["printer-icons"][0]; got != "http://192.168.5.9:631/icons/Test.png" {
 		t.Errorf("printer-icons = %q", got)
 	}
 	if got := a["printer-more-info"][0]; got != "https://example.com/elsewhere" {
@@ -162,45 +186,76 @@ func TestPrinterAttributesRewrite(t *testing.T) {
 	}
 }
 
-func TestAccessControl(t *testing.T) {
-	fp, _, rs := setup(t, true)
-	fp.gotURI = ""
-	rm, _ := ippPost(t, rs.URL+"/l3206/admin/", "relay:631", goipp.Op(0x4003) /* CUPS-Add-Modify-Printer */, "ipp://relay:631/l3206/printers/Test", nil, false)
-	if goipp.Status(rm.Code) != goipp.StatusErrorOperationNotSupported {
-		t.Errorf("admin op status = %s", goipp.Status(rm.Code))
-	}
-	if fp.gotURI != "" {
-		t.Error("admin operation reached the upstream")
-	}
-	for path, want := range map[string]int{
-		"/l3206/icons/Test.png": 200,
-		"/l3206/admin":          403,
-		"/l3206/printers/Test":  403,
-		"/other/icons/x.png":    404,
-		"/l3206x/icons/x.png":   404,
-	} {
-		resp, err := http.Get(rs.URL + path)
+func TestWebInterface(t *testing.T) {
+	fp, up, rs := setup(t, false)
+	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	get := func(method, path, body string) (*http.Response, string) {
+		req, _ := http.NewRequest(method, rs.URL+path, strings.NewReader(body))
+		req.Host = "relay.local:631"
+		req.Header.Set("Accept", "text/html")
+		req.Header.Set("Referer", "http://relay.local:631/admin")
+		resp, err := hc.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer resp.Body.Close()
 		b, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if resp.StatusCode != want {
-			t.Errorf("GET %s = %d, want %d", path, resp.StatusCode, want)
-		}
-		if want == 200 && string(b) != "PNG:/icons/Test.png" {
-			t.Errorf("GET %s body = %q", path, b)
-		}
+		return resp, string(b)
 	}
-}
 
-func TestTXT(t *testing.T) {
-	_, p, _ := setup(t, true)
-	info, err := p.Probe(context.Background(), NewUpstreamClient())
+	resp, page := get("GET", "/printers/Test", "")
+	if want := `<a href="/admin">Admin</a> <a href="http://relay.local:631/jobs">Jobs</a>`; page != want {
+		t.Errorf("page = %q", page)
+	}
+	if c := resp.Header.Get("Set-Cookie"); strings.Contains(c, "secure") || !strings.Contains(c, "org.cups.sid=abc") {
+		t.Errorf("cookie = %q", c)
+	}
+	if fp.gotHost != up.base.Host {
+		t.Errorf("upstream Host = %q", fp.gotHost)
+	}
+	if want := "http://" + up.base.Host + "/admin"; fp.gotReferer != want {
+		t.Errorf("upstream Referer = %q, want %q", fp.gotReferer, want)
+	}
+
+	resp, _ = get("POST", "/admin", "op=add-printer")
+	if string(fp.gotDoc) != "op=add-printer" {
+		t.Errorf("form body = %q", fp.gotDoc)
+	}
+	if loc := resp.Header.Get("Location"); resp.StatusCode != 303 || loc != "http://relay.local:631/printers/Test" {
+		t.Errorf("redirect = %d %q", resp.StatusCode, loc)
+	}
+
+	if _, body := get("GET", "/icons/Test.png", ""); body != "PNG:/icons/Test.png" {
+		t.Errorf("icon = %q", body)
+	}
+
+	// With TLS available, browsers on plain HTTP are sent to https.
+	_, _, rs2 := setup(t, true)
+	req, _ := http.NewRequest("GET", rs2.URL+"/admin?x=1", nil)
+	req.Host = "relay.local"
+	req.Header.Set("Accept", "text/html,*/*")
+	resp2, err := hc.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	txt := p.TXT(info, true)
+	resp2.Body.Close()
+	if loc := resp2.Header.Get("Location"); resp2.StatusCode != 307 || loc != "https://relay.local:631/admin?x=1" {
+		t.Errorf("https redirect = %d %q", resp2.StatusCode, loc)
+	}
+}
+
+func TestQueuesAndTXT(t *testing.T) {
+	_, up, _ := setup(t, true)
+	hc := NewUpstreamClient()
+	queues, err := up.Queues(context.Background(), hc)
+	if err != nil || len(queues) != 1 || queues[0] != "/printers/Test" {
+		t.Fatalf("queues = %v, %v", queues, err)
+	}
+	info, err := up.Probe(context.Background(), hc, queues[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	txt := TXT(info, queues[0], true, "relay.local:631")
 	if txt[0] != "txtvers=1" {
 		t.Errorf("first key = %q", txt[0])
 	}
@@ -210,14 +265,15 @@ func TestTXT(t *testing.T) {
 		got[k] = v
 	}
 	for k, v := range map[string]string{
-		"rp": "l3206/printers/Test", "ty": "Epson L3200 Series", "pdl": "application/pdf,image/urf",
+		"rp": "printers/Test", "ty": "Epson L3200 Series", "pdl": "application/pdf,image/urf",
 		"URF": "W8,SRGB24,RS360", "UUID": "1234", "Color": "T", "Duplex": "F", "Copies": "T", "TLS": "1.2",
+		"adminurl": "https://relay.local:631/printers/Test",
 	} {
 		if got[k] != v {
 			t.Errorf("TXT %s = %q, want %q", k, got[k], v)
 		}
 	}
-	if !p.knowsHost("CUPS-Host") {
+	if !up.knowsHost("CUPS-Host") {
 		t.Error("upstream self-name not learned")
 	}
 }

@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -42,34 +41,37 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
-	ln, err := net.Listen("tcp", cfg.Listen)
-	if err != nil {
-		log.Fatalf("listen: %v", err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	cfg.Listen = net.JoinHostPort("", strconv.Itoa(port))
-
-	srv := &http.Server{Handler: bridge.NewRelay(cfg, hc), ReadHeaderTimeout: 30 * time.Second}
+	var tlsCfg *tls.Config
 	if cfg.TLS {
-		host, _ := os.Hostname()
-		host, _, _ = strings.Cut(host, ".")
-		cert, err := bridge.LoadOrCreateCert(cfg.StateDir, host)
+		cert, err := bridge.LoadOrCreateCert(cfg.StateDir, strings.TrimSuffix(bridge.MDNSHostname(), ".local"))
 		if err != nil {
 			log.Fatalf("tls: %v", err)
 		}
-		plain, secure := bridge.SplitTLS(ln, &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12})
-		go srv.Serve(secure)
-		go srv.Serve(plain)
-	} else {
-		go srv.Serve(ln)
+		tlsCfg = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 	}
-	log.Printf("relaying %d printer(s) on port %d (tls=%v)", len(cfg.Printers), port, cfg.TLS)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	var wg sync.WaitGroup
-	for _, p := range cfg.Printers {
-		a := &bridge.Advertiser{Printer: p, Client: hc, Ifaces: ifaces, Port: port, TLS: cfg.TLS}
+	var servers []*http.Server
+	for _, up := range cfg.Upstreams {
+		ln, err := net.Listen("tcp", up.Listen)
+		if err != nil {
+			log.Fatalf("listen: %v", err)
+		}
+		port := ln.Addr().(*net.TCPAddr).Port
+		srv := &http.Server{Handler: bridge.NewRelay(up, port, cfg.TLS, hc), ReadHeaderTimeout: 30 * time.Second}
+		servers = append(servers, srv)
+		if cfg.TLS {
+			plain, secure := bridge.SplitTLS(ln, tlsCfg)
+			go srv.Serve(secure)
+			go srv.Serve(plain)
+		} else {
+			go srv.Serve(ln)
+		}
+		log.Printf("mirroring %s on port %d (tls=%v)", up.URL, port, cfg.TLS)
+
+		a := &bridge.Advertiser{Upstream: up, Client: hc, Ifaces: ifaces, Port: port, TLS: cfg.TLS}
 		wg.Add(1)
 		go func() { defer wg.Done(); a.Run(ctx) }()
 	}
@@ -77,28 +79,42 @@ func main() {
 	wg.Wait() // goodbye packets sent
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	srv.Shutdown(sctx)
+	for _, srv := range servers {
+		srv.Shutdown(sctx)
+	}
 }
 
 func runProbe(cfg *bridge.Config, hc *http.Client) int {
 	rc := 0
-	for _, p := range cfg.Printers {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		info, err := p.Probe(ctx, hc)
-		cancel()
+	for _, up := range cfg.Upstreams {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		queues, err := up.Queues(ctx, hc)
 		if err != nil {
-			fmt.Printf("[%s] %s: FAILED: %v\n", p.ID, p.Upstream, err)
-			rc = 1
-			continue
-		}
-		fmt.Printf("[%s] %s: %s (%s)\n", p.ID, p.Upstream, info.Name, info.MakeModel)
-		if !info.AirPrintReady() {
-			fmt.Printf("  WARNING: neither image/urf nor application/pdf supported; not usable from Apple devices\n")
+			fmt.Printf("%s: FAILED: %v\n", up.URL, err)
 			rc = 1
 		}
-		for _, t := range p.TXT(info, cfg.TLS) {
-			fmt.Printf("  %s\n", t)
+		if err == nil && len(queues) == 0 {
+			fmt.Printf("%s: no shared printers\n", up.URL)
+			rc = 1
 		}
+		_, port, _ := net.SplitHostPort(up.Listen)
+		for _, q := range queues {
+			info, err := up.Probe(ctx, hc, q)
+			if err != nil {
+				fmt.Printf("%s%s: FAILED: %v\n", up.URL, q, err)
+				rc = 1
+				continue
+			}
+			fmt.Printf("%s%s: %s (%s)\n", up.URL, q, info.Name, info.MakeModel)
+			if !info.AirPrintReady() {
+				fmt.Printf("  WARNING: neither image/urf nor application/pdf supported; not usable from Apple devices\n")
+				rc = 1
+			}
+			for _, t := range bridge.TXT(info, q, cfg.TLS, net.JoinHostPort(bridge.MDNSHostname(), port)) {
+				fmt.Printf("  %s\n", t)
+			}
+		}
+		cancel()
 	}
 	return rc
 }

@@ -3,12 +3,10 @@ package bridge
 import (
 	"bytes"
 	"crypto/tls"
-	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -16,16 +14,21 @@ import (
 	"github.com/OpenPrinting/goipp"
 )
 
-// maxIPPHeader bounds the attribute part of an IPP message (document
-// data that follows it is streamed and not limited).
-const maxIPPHeader = 16 << 20
+const (
+	// maxIPPHeader bounds the attribute part of an IPP message (the
+	// document data that follows it is streamed and not limited).
+	maxIPPHeader = 16 << 20
+	// maxHTML bounds web pages that get their links rewritten.
+	maxHTML = 8 << 20
+)
 
-// Relay is the HTTP handler that forwards IPP to the upstream queues.
+// Relay is the HTTP handler mirroring one upstream server: IPP as well
+// as its web interface.
 type Relay struct {
-	printers map[string]*Printer
-	port     string // listen port, used when a client omits it in Host
-	tlsOK    bool
-	Client   *http.Client
+	up     *Upstream
+	port   string // listen port, used when a client omits it in Host
+	tlsOK  bool
+	Client *http.Client
 }
 
 // NewUpstreamClient returns the HTTP client used to reach upstreams.
@@ -44,166 +47,169 @@ func NewUpstreamClient() *http.Client {
 	}
 }
 
-func NewRelay(cfg *Config, hc *http.Client) *Relay {
-	r := &Relay{printers: map[string]*Printer{}, tlsOK: cfg.TLS, Client: hc}
-	for _, p := range cfg.Printers {
-		r.printers[p.ID] = p
-	}
-	_, r.port, _ = net.SplitHostPort(cfg.Listen)
-	return r
+func NewRelay(up *Upstream, port int, tlsOK bool, hc *http.Client) *Relay {
+	return &Relay{up: up, port: strconv.Itoa(port), tlsOK: tlsOK, Client: hc}
 }
 
-// Static resources a client may fetch from the upstream (icons, ICC
-// profiles, localisations). Everything else, notably the CUPS web
-// interface, is not relayed.
-var staticExt = map[string]bool{
-	".png": true, ".jpg": true, ".jpeg": true, ".gif": true,
-	".ico": true, ".icc": true, ".strings": true,
+// Headers that describe one hop and must not be forwarded.
+// Accept-Encoding is dropped so that pages arrive uncompressed and can
+// be rewritten.
+var hopHeaders = []string{
+	"Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization",
+	"Te", "Trailer", "Transfer-Encoding", "Upgrade", "Expect", "Accept-Encoding",
 }
 
 func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	id, _, _ := strings.Cut(strings.TrimPrefix(req.URL.Path, "/"), "/")
-	p := r.printers[id]
-	if p == nil {
-		if req.URL.Path == "/" && req.Method == http.MethodGet {
-			r.index(w)
-			return
-		}
-		http.NotFound(w, req)
-		return
-	}
-	upPath, _ := stripPrefix(req.URL.Path, p.ID)
-	target := p.httpBase() + upPath
-	if req.URL.RawQuery != "" {
-		target += "?" + req.URL.RawQuery
-	}
-
-	switch {
-	case req.Method == http.MethodPost && strings.HasPrefix(req.Header.Get("Content-Type"), goipp.ContentType):
-		r.serveIPP(w, req, p, target)
-	case (req.Method == http.MethodGet || req.Method == http.MethodHead) && staticExt[strings.ToLower(path.Ext(upPath))]:
-		r.serveStatic(w, req, target)
-	default:
-		http.Error(w, "not relayed", http.StatusForbidden)
-	}
-}
-
-func (r *Relay) index(w http.ResponseWriter) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	fmt.Fprintln(w, "PrintBridge")
-	for id, p := range r.printers {
-		fmt.Fprintf(w, "/%s%s -> %s\n", id, p.upstream.Path, p.upstream)
-	}
-}
-
-func (r *Relay) serveStatic(w http.ResponseWriter, req *http.Request, target string) {
-	up, err := http.NewRequestWithContext(req.Context(), req.Method, target, nil)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	resp, err := r.Client.Do(up)
-	if err != nil {
-		http.Error(w, "upstream unreachable", http.StatusBadGateway)
-		return
-	}
-	defer resp.Body.Close()
-	copyHeaders(w.Header(), resp.Header, "Content-Type", "Content-Length", "Last-Modified", "ETag", "Cache-Control")
-	w.WriteHeader(resp.StatusCode)
-	io.Copy(w, resp.Body)
-}
-
-func (r *Relay) serveIPP(w http.ResponseWriter, req *http.Request, p *Printer, target string) {
-	// The attributes are decoded and re-encoded; the document that
-	// follows them is streamed through untouched.
-	hdr := &io.LimitedReader{R: req.Body, N: maxIPPHeader}
-	var msg goipp.Message
-	if err := msg.Decode(hdr); err != nil {
-		http.Error(w, "malformed IPP request", http.StatusBadRequest)
-		return
-	}
-	consumed := maxIPPHeader - hdr.N
-	op := goipp.Op(msg.Code)
-
-	// 0x4000+ are vendor operations; on CUPS that is queue and server
-	// administration, which has no business crossing the relay.
-	if op >= 0x4000 {
-		log.Printf("[%s] refused operation %s from %s", p.ID, op, req.RemoteAddr)
-		resp := goipp.NewResponse(msg.Version, goipp.StatusErrorOperationNotSupported, msg.RequestID)
-		resp.Operation.Add(goipp.MakeAttribute("attributes-charset", goipp.TagCharset, goipp.String("utf-8")))
-		resp.Operation.Add(goipp.MakeAttribute("attributes-natural-language", goipp.TagLanguage, goipp.String("en")))
-		b, _ := resp.EncodeBytes()
-		w.Header().Set("Content-Type", goipp.ContentType)
-		w.Write(b)
-		return
-	}
-
-	rewriteURIs(&msg, p.toUpstream)
-	head, err := msg.EncodeBytes()
-	if err != nil {
-		http.Error(w, "cannot re-encode IPP request", http.StatusBadRequest)
-		return
-	}
-	up, err := http.NewRequestWithContext(req.Context(), http.MethodPost, target,
-		io.MultiReader(bytes.NewReader(head), req.Body))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	up.ContentLength = -1 // chunked unless the client told us the size
-	if req.ContentLength >= 0 {
-		up.ContentLength = req.ContentLength - consumed + int64(len(head))
-	}
-	copyHeaders(up.Header, req.Header, "Content-Type", "Authorization", "User-Agent", "Accept-Language")
-
-	resp, err := r.Client.Do(up)
-	if err != nil {
-		log.Printf("[%s] %s: upstream error: %v", p.ID, op, err)
-		http.Error(w, "upstream unreachable", http.StatusBadGateway)
-		return
-	}
-	defer resp.Body.Close()
-	copyHeaders(w.Header(), resp.Header, "Content-Type", "Content-Language", "WWW-Authenticate", "Cache-Control")
-
-	if !strings.HasPrefix(resp.Header.Get("Content-Type"), goipp.ContentType) {
-		w.WriteHeader(resp.StatusCode)
-		io.Copy(w, resp.Body)
-		return
-	}
-	rhdr := &io.LimitedReader{R: resp.Body, N: maxIPPHeader}
-	var rmsg goipp.Message
-	if err := rmsg.Decode(rhdr); err != nil {
-		log.Printf("[%s] %s: malformed upstream response: %v", p.ID, op, err)
-		http.Error(w, "malformed upstream response", http.StatusBadGateway)
-		return
-	}
+	// The authority the client used for us; everything the upstream
+	// says about its own address is translated to this.
 	host := req.Host
-	if _, _, err := net.SplitHostPort(host); err != nil && r.port != "" {
+	if _, _, err := net.SplitHostPort(host); err != nil {
 		host = net.JoinHostPort(strings.Trim(host, "[]"), r.port)
 	}
-	rewriteURIs(&rmsg, func(s string) string { return p.toLocal(s, host, r.tlsOK) })
-	rhead, err := rmsg.EncodeBytes()
-	if err != nil {
-		http.Error(w, "cannot re-encode upstream response", http.StatusBadGateway)
+	isIPP := req.Method == http.MethodPost && strings.HasPrefix(req.Header.Get("Content-Type"), goipp.ContentType)
+
+	// Browsers go to TLS, as CUPS itself insists on for its admin
+	// pages; its session cookie is only valid there.
+	if r.tlsOK && req.TLS == nil && req.Method == http.MethodGet && strings.Contains(req.Header.Get("Accept"), "text/html") {
+		http.Redirect(w, req, "https://"+host+req.URL.RequestURI(), http.StatusTemporaryRedirect)
 		return
 	}
-	if resp.ContentLength >= 0 {
-		rconsumed := maxIPPHeader - rhdr.N
-		w.Header().Set("Content-Length", strconv.FormatInt(resp.ContentLength-rconsumed+int64(len(rhead)), 10))
-	}
-	w.WriteHeader(resp.StatusCode)
-	w.Write(rhead)
-	io.Copy(w, resp.Body)
 
-	if op == goipp.OpPrintJob || op == goipp.OpCreateJob || op == goipp.OpSendDocument {
-		log.Printf("[%s] %s from %s: %s", p.ID, op, req.RemoteAddr, goipp.Status(rmsg.Code))
+	body, length := io.Reader(req.Body), req.ContentLength
+	var op goipp.Op
+	if isIPP {
+		// Attributes are decoded and re-encoded; the document that
+		// follows them is streamed through untouched.
+		hdr := &io.LimitedReader{R: req.Body, N: maxIPPHeader}
+		var msg goipp.Message
+		if err := msg.Decode(hdr); err != nil {
+			http.Error(w, "malformed IPP request", http.StatusBadRequest)
+			return
+		}
+		op = goipp.Op(msg.Code)
+		rewriteURIs(&msg, r.up.toUpstream)
+		head, err := msg.EncodeBytes()
+		if err != nil {
+			http.Error(w, "cannot re-encode IPP request", http.StatusBadRequest)
+			return
+		}
+		body = io.MultiReader(bytes.NewReader(head), req.Body)
+		if length >= 0 {
+			length += int64(len(head)) - (maxIPPHeader - hdr.N)
+		}
+	}
+	if length == 0 {
+		body = nil
+	}
+
+	up, err := http.NewRequestWithContext(req.Context(), req.Method, r.up.httpBase()+req.URL.RequestURI(), body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	up.ContentLength = length // -1: chunked
+	up.Header = req.Header.Clone()
+	for _, h := range hopHeaders {
+		up.Header.Del(h)
+	}
+	// CUPS validates these against its own address.
+	local := map[bool]string{false: "http://", true: "https://"}[req.TLS != nil] + host
+	for _, h := range []string{"Origin", "Referer"} {
+		if v := up.Header.Get(h); strings.HasPrefix(v, local) {
+			up.Header.Set(h, r.up.httpBase()+strings.TrimPrefix(v, local))
+		}
+	}
+
+	resp, err := r.Client.Do(up)
+	if err != nil {
+		log.Printf("[%s] %s %s: upstream error: %v", r.up.base.Host, req.Method, req.URL.Path, err)
+		http.Error(w, "print server unreachable", http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+
+	out := w.Header()
+	for k, v := range resp.Header {
+		out[k] = v
+	}
+	for _, h := range hopHeaders {
+		out.Del(h)
+	}
+	if loc := out.Get("Location"); loc != "" {
+		out.Set("Location", r.up.toLocal(loc, host, r.tlsOK))
+	}
+	if !r.tlsOK {
+		// The upstream link may be TLS while ours is not.
+		for i, c := range out["Set-Cookie"] {
+			out["Set-Cookie"][i] = stripSecure(c)
+		}
+	}
+
+	ctype := resp.Header.Get("Content-Type")
+	switch {
+	case strings.HasPrefix(ctype, goipp.ContentType):
+		rhdr := &io.LimitedReader{R: resp.Body, N: maxIPPHeader}
+		var rmsg goipp.Message
+		if err := rmsg.Decode(rhdr); err != nil {
+			log.Printf("[%s] %s: malformed upstream response: %v", r.up.base.Host, op, err)
+			http.Error(w, "malformed upstream response", http.StatusBadGateway)
+			return
+		}
+		rewriteURIs(&rmsg, func(s string) string { return r.up.toLocal(s, host, r.tlsOK) })
+		rhead, err := rmsg.EncodeBytes()
+		if err != nil {
+			http.Error(w, "cannot re-encode upstream response", http.StatusBadGateway)
+			return
+		}
+		out.Del("Content-Length")
+		if resp.ContentLength >= 0 {
+			out.Set("Content-Length", strconv.FormatInt(resp.ContentLength+int64(len(rhead))-(maxIPPHeader-rhdr.N), 10))
+		}
+		w.WriteHeader(resp.StatusCode)
+		w.Write(rhead)
+		io.Copy(w, resp.Body)
+		if op == goipp.OpPrintJob || op == goipp.OpCreateJob || op == goipp.OpSendDocument {
+			log.Printf("[%s] %s from %s: %s", r.up.base.Host, op, req.RemoteAddr, goipp.Status(rmsg.Code))
+		}
+
+	case strings.HasPrefix(ctype, "text/html") && req.Method != http.MethodHead:
+		page, err := io.ReadAll(io.LimitReader(resp.Body, maxHTML+1))
+		if err != nil || len(page) > maxHTML {
+			http.Error(w, "upstream page too large", http.StatusBadGateway)
+			return
+		}
+		page = r.rewriteHTML(page, host)
+		out.Set("Content-Length", strconv.Itoa(len(page)))
+		w.WriteHeader(resp.StatusCode)
+		w.Write(page)
+
+	default:
+		w.WriteHeader(resp.StatusCode)
+		io.Copy(w, resp.Body)
 	}
 }
 
-func copyHeaders(dst, src http.Header, names ...string) {
-	for _, n := range names {
-		if v := src.Values(n); len(v) > 0 {
-			dst[http.CanonicalHeaderKey(n)] = v
+// rewriteHTML replaces the upstream's own address in absolute links.
+// CUPS pages mostly use root-relative links, which need no change.
+func (r *Relay) rewriteHTML(page []byte, host string) []byte {
+	port := r.up.base.Port()
+	for _, h := range r.up.knownHosts() {
+		if strings.Contains(h, ":") {
+			h = "[" + h + "]"
+		}
+		// Only the host:port form is unambiguous enough to replace.
+		page = bytes.ReplaceAll(page, []byte("//"+h+":"+port), []byte("//"+host))
+	}
+	return page
+}
+
+func stripSecure(cookie string) string {
+	parts := strings.Split(cookie, ";")
+	kept := parts[:0]
+	for _, p := range parts {
+		if !strings.EqualFold(strings.TrimSpace(p), "secure") {
+			kept = append(kept, p)
 		}
 	}
+	return strings.Join(kept, ";")
 }

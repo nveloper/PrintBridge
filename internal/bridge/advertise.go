@@ -6,7 +6,10 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/libp2p/zeroconf/v2"
@@ -14,48 +17,52 @@ import (
 
 const (
 	probeInterval = 30 * time.Second
-	// Withdraw the advertisement after this many failed probes in a
-	// row, so clients do not see a printer they cannot reach.
+	// Withdraw the advertisements after this many failed polls in a
+	// row, so clients do not see printers they cannot reach.
 	maxFailures = 3
 )
 
-// Advertiser keeps one printer's DNS-SD registration in step with the
-// reachability and attributes of its upstream.
+// Advertiser keeps the DNS-SD registrations of one upstream's printers
+// in step with what the upstream reports.
 type Advertiser struct {
-	Printer *Printer
-	Client  *http.Client
-	Ifaces  []net.Interface // nil: all multicast interfaces
-	Port    int
-	TLS     bool
+	Upstream *Upstream
+	Client   *http.Client
+	Ifaces   []net.Interface // nil: all multicast interfaces
+	Port     int
+	TLS      bool
 
+	live map[string]*registration // by queue path
+}
+
+type registration struct {
 	servers []*zeroconf.Server
-	txt     []string
 	name    string
+	txt     []string
 }
 
 // Run blocks until ctx is cancelled.
 func (a *Advertiser) Run(ctx context.Context) {
-	defer a.withdraw()
+	a.live = map[string]*registration{}
+	defer a.withdrawAll()
 	failures := 0
 	t := time.NewTicker(probeInterval)
 	defer t.Stop()
 	for {
-		pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		info, err := a.Printer.Probe(pctx, a.Client)
+		pctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		err := a.poll(pctx)
 		cancel()
 		switch {
 		case err == nil:
 			failures = 0
-			a.publish(info)
 		case ctx.Err() != nil:
 			return
 		default:
 			failures++
 			if failures == 1 || failures == maxFailures {
-				log.Printf("[%s] upstream probe failed (%d): %v", a.Printer.ID, failures, err)
+				log.Printf("[%s] poll failed (%d): %v", a.Upstream.base.Host, failures, err)
 			}
 			if failures == maxFailures {
-				a.withdraw()
+				a.withdrawAll()
 			}
 		}
 		select {
@@ -66,54 +73,88 @@ func (a *Advertiser) Run(ctx context.Context) {
 	}
 }
 
-func (a *Advertiser) publish(info *Info) {
-	name := a.Printer.Name
-	if name == "" {
-		name = info.Name
+// poll brings the registrations in line with the upstream's queues.
+func (a *Advertiser) poll(ctx context.Context) error {
+	queues, err := a.Upstream.Queues(ctx, a.Client)
+	if err != nil {
+		return err
 	}
-	txt := a.Printer.TXT(info, a.TLS)
-	if a.servers != nil && name == a.name {
-		if !slices.Equal(txt, a.txt) {
-			for _, s := range a.servers {
+	adminHost := net.JoinHostPort(MDNSHostname(), strconv.Itoa(a.Port))
+	for _, q := range queues {
+		info, err := a.Upstream.Probe(ctx, a.Client, q)
+		if err != nil {
+			return fmt.Errorf("%s: %w", q, err)
+		}
+		a.publish(q, info, TXT(info, q, a.TLS, adminHost))
+	}
+	for q := range a.live {
+		if !slices.Contains(queues, q) {
+			a.withdraw(q) // queue deleted or unshared upstream
+		}
+	}
+	return nil
+}
+
+func (a *Advertiser) publish(q string, info *Info, txt []string) {
+	if reg := a.live[q]; reg != nil && reg.name == info.Name {
+		if !slices.Equal(txt, reg.txt) {
+			for _, s := range reg.servers {
 				s.SetText(txt)
 			}
-			a.txt = txt
-			log.Printf("[%s] advertisement updated", a.Printer.ID)
+			reg.txt = txt
+			log.Printf("[%s] %s: advertisement updated", a.Upstream.base.Host, q)
 		}
 		return
 	}
-	a.withdraw()
+	a.withdraw(q)
 	if !info.AirPrintReady() {
-		log.Printf("[%s] WARNING: upstream offers neither image/urf nor application/pdf; Apple devices will not be able to print (formats: %v)",
-			a.Printer.ID, info.Formats)
+		log.Printf("[%s] %s: WARNING: neither image/urf nor application/pdf offered; Apple devices cannot print (formats: %v)",
+			a.Upstream.base.Host, q, info.Formats)
 	}
+	reg := &registration{name: info.Name, txt: txt}
 	// The _universal subtype is what iOS browses for.
 	types := []string{"_ipp._tcp,_universal"}
 	if a.TLS {
 		types = append(types, "_ipps._tcp,_universal")
 	}
 	for _, st := range types {
-		s, err := zeroconf.Register(name, st, "local.", a.Port, txt, a.Ifaces)
+		s, err := zeroconf.Register(info.Name, st, "local.", a.Port, txt, a.Ifaces)
 		if err != nil {
-			log.Printf("[%s] mDNS registration of %s failed: %v", a.Printer.ID, st, err)
-			a.withdraw()
+			log.Printf("[%s] %s: mDNS registration of %s failed: %v", a.Upstream.base.Host, q, st, err)
+			for _, s := range reg.servers {
+				s.Shutdown()
+			}
 			return
 		}
-		a.servers = append(a.servers, s)
+		reg.servers = append(reg.servers, s)
 	}
-	a.txt, a.name = txt, name
-	log.Printf("[%s] advertising %q (%s)", a.Printer.ID, name, info.MakeModel)
+	a.live[q] = reg
+	log.Printf("[%s] %s: advertising %q (%s)", a.Upstream.base.Host, q, info.Name, info.MakeModel)
 }
 
-func (a *Advertiser) withdraw() {
-	if a.servers == nil {
+func (a *Advertiser) withdraw(q string) {
+	reg := a.live[q]
+	if reg == nil {
 		return
 	}
-	for _, s := range a.servers {
+	for _, s := range reg.servers {
 		s.Shutdown() // sends goodbye packets
 	}
-	a.servers = nil
-	log.Printf("[%s] advertisement withdrawn", a.Printer.ID)
+	delete(a.live, q)
+	log.Printf("[%s] %s: advertisement withdrawn", a.Upstream.base.Host, q)
+}
+
+func (a *Advertiser) withdrawAll() {
+	for q := range a.live {
+		a.withdraw(q)
+	}
+}
+
+// MDNSHostname is the name this machine answers to on mDNS.
+func MDNSHostname() string {
+	h, _ := os.Hostname()
+	h, _, _ = strings.Cut(h, ".")
+	return h + ".local"
 }
 
 // Interfaces resolves interface names from the configuration.
