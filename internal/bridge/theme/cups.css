@@ -365,7 +365,30 @@ dd { margin: 4px 0 0 24px; }
   .cups-body { width: 100%; padding: 4px 16px 24px; border-radius: var(--r-lg) var(--r-lg) 0 0; }
   .row .halves, .row .thirds { float: none; width: 100%; padding-right: 0; }
   div.sidebar { float: none; width: 100%; margin: 16px 0; }
-  table.list { display: block; overflow-x: auto; }
+  td, th { overflow-wrap: anywhere; }
+
+  /* A list row becomes a block of labelled lines: a wide table cannot
+     fit a phone, and scrolling it sideways hides the action buttons. */
+  table.list, table.list tbody, table.list tr, table.list td { display: block; }
+  table.list thead { display: none; }
+  table.list tr { padding: 12px 0; border-top: 1px solid var(--outline-variant); }
+  table.list td { min-height: 0; padding: 2px 0; }
+  table.list td:first-child { padding-bottom: 6px; font-size: 16px; font-weight: 500; }
+  table.list td:empty { display: none; }
+  table.list td::before { margin-right: 8px; color: var(--on-surface-variant); font-size: 13px; }
+  table.list tbody tr:hover td { background: none; border-radius: 0; }
+  table.list input[type="submit"] { margin-top: 8px; }
+  table[summary="Job List" i] td:nth-child(2)::before { content: "Name"; }
+  table[summary="Job List" i] td:nth-child(3)::before { content: "User"; }
+  table[summary="Job List" i] td:nth-child(4)::before { content: "Size"; }
+  table[summary="Job List" i] td:nth-child(5)::before { content: "Pages"; }
+  table[summary="Job List" i] td:nth-child(6)::before { content: "State"; }
+  table[summary="Printer List" i] td:nth-child(2)::before, table[summary="Class List" i] td:nth-child(2)::before { content: "Description"; }
+  table[summary="Printer List" i] td:nth-child(3)::before, table[summary="Class List" i] td:nth-child(3)::before { content: "Location"; }
+  table[summary="Printer List" i] td:nth-child(4)::before { content: "Model"; }
+  table[summary="Printer List" i] td:nth-child(5)::before { content: "Status"; }
+  table[summary="Class List" i] td:nth-child(4)::before { content: "Members"; }
+  table[summary="Class List" i] td:nth-child(5)::before { content: "Status"; }
   th.label, th[align="right" i] { text-align: left; white-space: normal; }
   input[type="text"], input[type="search"], input[type="password"], select { max-width: 100%; }
   .mobile { display: block; }
