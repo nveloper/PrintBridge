@@ -1,13 +1,16 @@
 package bridge
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/tls"
-	_ "embed"
+	"embed"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +31,27 @@ const (
 //
 //go:embed theme/cups.css
 var themeCSS []byte
+
+// themePrefix is where the theme's own files (fonts) are served. No
+// CUPS path starts with a dot, so it cannot shadow anything upstream.
+const themePrefix = "/.printbridge/"
+
+//go:embed theme/fonts
+var themeFiles embed.FS
+
+var themeHandler = func() http.Handler {
+	sub, err := fs.Sub(themeFiles, "theme")
+	if err != nil {
+		panic(err)
+	}
+	return http.StripPrefix(themePrefix, http.FileServerFS(sub))
+}()
+
+// The first entry of the CUPS navigation bar is the product name,
+// linking to the CUPS project site.
+var brandRe = regexp.MustCompile(`(?is)(class="cups-header">\s*<ul>\s*<li>)\s*<a\b[^>]*>[^<]*</a>`)
+
+const brandLink = `<a href="/">PrintBridge</a>`
 
 // Relay is the HTTP handler mirroring one upstream server: IPP as well
 // as its web interface.
@@ -87,6 +111,11 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		w.Header().Set("Cache-Control", "max-age=300")
 		http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(themeCSS))
+		return
+	}
+	if r.Theme && strings.HasPrefix(req.URL.Path, themePrefix) {
+		w.Header().Set("Cache-Control", "max-age=604800")
+		themeHandler.ServeHTTP(w, req)
 		return
 	}
 
@@ -161,6 +190,18 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 
 	ctype := resp.Header.Get("Content-Type")
+	upBody := io.Reader(resp.Body)
+	if ctype == "" && req.Method != http.MethodHead {
+		// CUPS does not always label its CGI pages; look at the body
+		// so they still get their links rewritten.
+		br := bufio.NewReaderSize(resp.Body, 512)
+		head, _ := br.Peek(512)
+		upBody = br
+		if len(head) > 0 {
+			ctype = http.DetectContentType(head)
+			out.Set("Content-Type", ctype)
+		}
+	}
 	switch {
 	case strings.HasPrefix(ctype, goipp.ContentType):
 		rhdr := &io.LimitedReader{R: resp.Body, N: maxIPPHeader}
@@ -188,19 +229,22 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 
 	case strings.HasPrefix(ctype, "text/html") && req.Method != http.MethodHead:
-		page, err := io.ReadAll(io.LimitReader(resp.Body, maxHTML+1))
+		page, err := io.ReadAll(io.LimitReader(upBody, maxHTML+1))
 		if err != nil || len(page) > maxHTML {
 			http.Error(w, "upstream page too large", http.StatusBadGateway)
 			return
 		}
 		page = r.rewriteHTML(page, host)
+		if r.Theme {
+			page = brandRe.ReplaceAll(page, []byte("${1}"+brandLink))
+		}
 		out.Set("Content-Length", strconv.Itoa(len(page)))
 		w.WriteHeader(resp.StatusCode)
 		w.Write(page)
 
 	default:
 		w.WriteHeader(resp.StatusCode)
-		io.Copy(w, resp.Body)
+		io.Copy(w, upBody)
 	}
 }
 

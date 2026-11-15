@@ -39,8 +39,15 @@ func (f *fakePrinter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Location", "https://"+r.Host+"/printers/Test")
 			w.WriteHeader(http.StatusSeeOther)
 		default:
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header()["Content-Type"] = nil // CUPS CGI pages can arrive unlabelled
+			if r.URL.Path != "/unlabelled" {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			}
 			w.Header().Add("Set-Cookie", "org.cups.sid=abc; path=/; httponly; secure")
+			io.WriteString(w, `<div class="cups-header">
+      <ul>
+	<li><a href="https://openprinting.github.io/cups/" target="_blank">OpenPrinting CUPS</a></li>
+	<li><a href="/">Home</a></li></ul></div>`)
 			io.WriteString(w, `<a href="/admin">Admin</a> <a href="http://`+r.Host+`/jobs">Jobs</a>`)
 		}
 		return
@@ -204,8 +211,11 @@ func TestWebInterface(t *testing.T) {
 	}
 
 	resp, page := get("GET", "/printers/Test", "")
-	if want := `<a href="/admin">Admin</a> <a href="http://relay.local:631/jobs">Jobs</a>`; page != want {
+	if want := `<a href="/admin">Admin</a> <a href="http://relay.local:631/jobs">Jobs</a>`; !strings.HasSuffix(page, want) {
 		t.Errorf("page = %q", page)
+	}
+	if !strings.Contains(page, "OpenPrinting CUPS") {
+		t.Errorf("unthemed page was rebranded: %q", page)
 	}
 	if c := resp.Header.Get("Set-Cookie"); strings.Contains(c, "secure") || !strings.Contains(c, "org.cups.sid=abc") {
 		t.Errorf("cookie = %q", c)
@@ -215,6 +225,11 @@ func TestWebInterface(t *testing.T) {
 	}
 	if want := "http://" + up.base.Host + "/admin"; fp.gotReferer != want {
 		t.Errorf("upstream Referer = %q, want %q", fp.gotReferer, want)
+	}
+
+	resp, page = get("GET", "/unlabelled", "")
+	if !strings.Contains(page, `href="http://relay.local:631/jobs"`) || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
+		t.Errorf("unlabelled page not treated as HTML: %q %q", resp.Header.Get("Content-Type"), page)
 	}
 
 	resp, _ = get("POST", "/admin", "op=add-printer")
@@ -322,12 +337,37 @@ func TestTheme(t *testing.T) {
 		}
 		b, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		rs.Close()
+		defer rs.Close()
 		if got := bytes.Equal(b, themeCSS); got != themed {
 			t.Errorf("theme=%v: built-in stylesheet served = %v", themed, got)
 		}
 		if reached := fp.gotHost != ""; reached == themed {
 			t.Errorf("theme=%v: upstream reached = %v", themed, reached)
+		}
+
+		req, _ := http.NewRequest("GET", rs.URL+"/printers/", nil)
+		req.Header.Set("Accept", "text/html")
+		resp, err = http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ = io.ReadAll(resp.Body)
+		resp.Body.Close()
+		branded := strings.Contains(string(b), `<li><a href="/">PrintBridge</a></li>`) && !strings.Contains(string(b), "OpenPrinting")
+		if branded != themed {
+			t.Errorf("theme=%v: rebranded = %v: %s", themed, branded, b)
+		}
+		if !strings.Contains(string(b), `<li><a href="/">Home</a></li>`) {
+			t.Errorf("navigation damaged: %s", b)
+		}
+
+		resp, err = http.Get(rs.URL + "/.printbridge/fonts/google-sans-flex/google-sans-flex-latin-wght-normal.woff2")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if ok := resp.StatusCode == 200 && resp.Header.Get("Content-Type") == "font/woff2"; ok != themed {
+			t.Errorf("theme=%v: font served = %v (%d %s)", themed, ok, resp.StatusCode, resp.Header.Get("Content-Type"))
 		}
 	}
 }

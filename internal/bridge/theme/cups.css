@@ -6,6 +6,9 @@
  * pills, and surfaces are separated by tone rather than by lines.
  */
 
+/* Google Sans Flex (Latin) and Noto Sans KR (Hangul), served by the relay. */
+@import url("/.printbridge/fonts/fonts.css");
+
 :root {
   color-scheme: light dark;
 
@@ -116,7 +119,8 @@ a img { border: 0; }
   color: var(--on-secondary-container);
 }
 
-/* The first entry is the product name: make it the wordmark. */
+/* The first entry is the product name (the relay renames it): make it
+   the wordmark. */
 .cups-header li:first-child { margin-right: auto; }
 .cups-header li:first-child a:link, .cups-header li:first-child a:visited {
   padding-left: 4px;
