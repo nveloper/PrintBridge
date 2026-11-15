@@ -92,6 +92,10 @@ Apple 기기에서 인쇄할 수 있다. 없으면 SBC에 `cups-filters`가 빠�
   3회 연속 실패하면 광고를 내리고(goodbye), 복구되면 다시 올린다.
 - **TLS**: CUPS처럼 한 포트에서 평문과 TLS를 모두 받는다(첫 바이트로 구분).
   브라우저가 평문으로 오면 https로 넘긴다. 자체 서명 인증서라 처음에 경고가 한 번 뜬다.
+- **테마**: CUPS 웹 화면이 불러오는 `/cups.css` 하나만 내장 스타일시트
+  (`internal/bridge/theme/cups.css`)로 바꿔 내려준다. 페이지 내용과 동작은 그대로다.
+  기기의 밝은/어두운 모드를 따르며, `theme = false`로 끌 수 있다. 망 A에서도 같은 모양을 쓰려면
+  이 파일을 SBC의 `/usr/share/cups/doc-root/cups.css`에 덮어쓰면 된다.
 - **프린터 웹 페이지 링크**: TXT의 `adminurl`이 릴레이 주소를 가리키므로 macOS의
   "프린터 웹 페이지 보기"가 망 B에서 바로 열린다.
 

@@ -9,6 +9,9 @@ interfaces = ["eth0"]
 tls = true
 state_dir = "/var/lib/printbridge"
 
+# CUPS 웹 화면에 내장 테마(밝은/어두운 모드 자동)를 입힌다. false면 CUPS 원래 모양 그대로.
+theme = true
+
 [[upstream]]
 # VPN 너머 SBC의 CUPS 서버. 관리 화면에 로그인하려면 ipps(TLS)여야 한다.
 url = "ipps://10.8.0.1:631"

@@ -308,3 +308,26 @@ func TestSplitTLS(t *testing.T) {
 		}
 	}
 }
+
+func TestTheme(t *testing.T) {
+	fp, up, _ := setup(t, false)
+	for _, themed := range []bool{true, false} {
+		relay := NewRelay(up, 631, false, NewUpstreamClient())
+		relay.Theme = themed
+		rs := httptest.NewServer(relay)
+		fp.gotHost = ""
+		resp, err := http.Get(rs.URL + "/cups.css")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		rs.Close()
+		if got := bytes.Equal(b, themeCSS); got != themed {
+			t.Errorf("theme=%v: built-in stylesheet served = %v", themed, got)
+		}
+		if reached := fp.gotHost != ""; reached == themed {
+			t.Errorf("theme=%v: upstream reached = %v", themed, reached)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package bridge
 import (
 	"bytes"
 	"crypto/tls"
+	_ "embed"
 	"io"
 	"log"
 	"net"
@@ -22,12 +23,19 @@ const (
 	maxHTML = 8 << 20
 )
 
+// themeCSS is served instead of the upstream's /cups.css, the one
+// stylesheet every CUPS web page links to.
+//
+//go:embed theme/cups.css
+var themeCSS []byte
+
 // Relay is the HTTP handler mirroring one upstream server: IPP as well
 // as its web interface.
 type Relay struct {
 	up     *Upstream
 	port   string // listen port, used when a client omits it in Host
 	tlsOK  bool
+	Theme  bool
 	Client *http.Client
 }
 
@@ -72,6 +80,13 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	// pages; its session cookie is only valid there.
 	if r.tlsOK && req.TLS == nil && req.Method == http.MethodGet && strings.Contains(req.Header.Get("Accept"), "text/html") {
 		http.Redirect(w, req, "https://"+host+req.URL.RequestURI(), http.StatusTemporaryRedirect)
+		return
+	}
+
+	if r.Theme && req.URL.Path == "/cups.css" && (req.Method == http.MethodGet || req.Method == http.MethodHead) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "max-age=300")
+		http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(themeCSS))
 		return
 	}
 

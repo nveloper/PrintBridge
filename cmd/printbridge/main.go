@@ -60,7 +60,9 @@ func main() {
 			log.Fatalf("listen: %v", err)
 		}
 		port := ln.Addr().(*net.TCPAddr).Port
-		srv := &http.Server{Handler: bridge.NewRelay(up, port, cfg.TLS, hc), ReadHeaderTimeout: 30 * time.Second}
+		relay := bridge.NewRelay(up, port, cfg.TLS, hc)
+		relay.Theme = cfg.Theme
+		srv := &http.Server{Handler: relay, ReadHeaderTimeout: 30 * time.Second}
 		servers = append(servers, srv)
 		if cfg.TLS {
 			plain, secure := bridge.SplitTLS(ln, tlsCfg)

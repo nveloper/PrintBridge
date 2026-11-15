@@ -18,6 +18,9 @@ type Config struct {
 	// TLS enables ipps:// and https:// on the relay ports (self-signed
 	// certificate).
 	TLS bool `toml:"tls"`
+	// Theme replaces the upstream's web interface stylesheet with the
+	// built-in one. The pages themselves are relayed unchanged.
+	Theme bool `toml:"theme"`
 	// StateDir holds the generated certificate.
 	StateDir string `toml:"state_dir"`
 	// Upstreams are the print servers to relay.
@@ -41,7 +44,7 @@ type Upstream struct {
 
 // LoadConfig reads and validates a configuration file.
 func LoadConfig(path string) (*Config, error) {
-	cfg := &Config{TLS: true, StateDir: "/var/lib/printbridge"}
+	cfg := &Config{TLS: true, Theme: true, StateDir: "/var/lib/printbridge"}
 	md, err := toml.DecodeFile(path, cfg)
 	if err != nil {
 		return nil, err
