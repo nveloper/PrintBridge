@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/staticdodoubleg/printbridge/internal/bridge"
+	"github.com/staticdodoubleg/printbridge/internal/scan"
 )
 
 func main() {
@@ -54,6 +55,20 @@ func main() {
 	defer stop()
 	var wg sync.WaitGroup
 	var servers []*http.Server
+	if cfg.Scan != nil {
+		sc, err := scan.New(cfg.Scan.Dir, cfg.Scan.Scanimage)
+		if err != nil {
+			log.Fatalf("scan: %v", err)
+		}
+		ln, err := net.Listen("tcp", cfg.Scan.Listen)
+		if err != nil {
+			log.Fatalf("scan: listen: %v", err)
+		}
+		srv := &http.Server{Handler: sc, ReadHeaderTimeout: 30 * time.Second}
+		servers = append(servers, srv)
+		go srv.Serve(ln)
+		log.Printf("scan service on %s, files in %s", ln.Addr(), cfg.Scan.Dir)
+	}
 	for _, up := range cfg.Upstreams {
 		ln, err := net.Listen("tcp", up.Listen)
 		if err != nil {
@@ -73,9 +88,11 @@ func main() {
 		}
 		log.Printf("mirroring %s on port %d (tls=%v)", up.URL, port, cfg.TLS)
 
-		a := &bridge.Advertiser{Upstream: up, Client: hc, Ifaces: ifaces, Port: port, TLS: cfg.TLS}
-		wg.Add(1)
-		go func() { defer wg.Done(); a.Run(ctx) }()
+		if up.Advertised() {
+			a := &bridge.Advertiser{Upstream: up, Client: hc, Ifaces: ifaces, Port: port, TLS: cfg.TLS}
+			wg.Add(1)
+			go func() { defer wg.Done(); a.Run(ctx) }()
+		}
 	}
 	<-ctx.Done()
 	wg.Wait() // goodbye packets sent

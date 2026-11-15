@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"regexp"
 	"strconv"
 	"strings"
@@ -53,6 +54,11 @@ var brandRe = regexp.MustCompile(`(?is)(class="cups-header">\s*<ul>\s*<li>)\s*<a
 
 const brandLink = `<a href="/">PrintBridge</a>`
 
+// With a scan service configured, its page joins the navigation bar.
+var navEndRe = regexp.MustCompile(`(?is)(class="cups-header">.*?)(</ul>)`)
+
+const scanLink = `<li><a href="/scan/">Scan</a></li>`
+
 // Relay is the HTTP handler mirroring one upstream server: IPP as well
 // as its web interface.
 type Relay struct {
@@ -61,6 +67,7 @@ type Relay struct {
 	tlsOK  bool
 	Theme  bool
 	Client *http.Client
+	scan   http.Handler // reverse proxy to the scan service, or nil
 }
 
 // NewUpstreamClient returns the HTTP client used to reach upstreams.
@@ -80,7 +87,19 @@ func NewUpstreamClient() *http.Client {
 }
 
 func NewRelay(up *Upstream, port int, tlsOK bool, hc *http.Client) *Relay {
-	return &Relay{up: up, port: strconv.Itoa(port), tlsOK: tlsOK, Client: hc}
+	r := &Relay{up: up, port: strconv.Itoa(port), tlsOK: tlsOK, Client: hc}
+	if up.scan != nil {
+		// The scan service uses root-relative paths under /scan/
+		// only, so it needs no rewriting.
+		p := httputil.NewSingleHostReverseProxy(up.scan)
+		p.Transport = hc.Transport
+		p.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, err error) {
+			log.Printf("[%s] scan service: %v", up.base.Host, err)
+			http.Error(w, "scan service unreachable", http.StatusBadGateway)
+		}
+		r.scan = p
+	}
+	return r
 }
 
 // Headers that describe one hop and must not be forwarded.
@@ -116,6 +135,11 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if r.Theme && strings.HasPrefix(req.URL.Path, themePrefix) {
 		w.Header().Set("Cache-Control", "max-age=604800")
 		themeHandler.ServeHTTP(w, req)
+		return
+	}
+
+	if r.scan != nil && (req.URL.Path == "/scan" || strings.HasPrefix(req.URL.Path, "/scan/")) {
+		r.scan.ServeHTTP(w, req)
 		return
 	}
 
@@ -237,6 +261,9 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		page = r.rewriteHTML(page, host)
 		if r.Theme {
 			page = brandRe.ReplaceAll(page, []byte("${1}"+brandLink))
+		}
+		if r.scan != nil {
+			page = navEndRe.ReplaceAll(page, []byte("${1}"+scanLink+"${2}"))
 		}
 		out.Set("Content-Length", strconv.Itoa(len(page)))
 		w.WriteHeader(resp.StatusCode)

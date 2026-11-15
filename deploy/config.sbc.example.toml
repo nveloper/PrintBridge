@@ -1,0 +1,22 @@
+# /etc/printbridge/config.toml — SBC(프린터·스캐너가 USB로 연결된 장비)용
+#
+# 인쇄는 CUPS가 직접 하므로, SBC에서 printbridge가 하는 일은 두 가지다.
+#   1. 스캔 서비스 실행
+#   2. 망 A에서도 같은 관제 화면(테마 + 스캔 메뉴)을 쓰도록 로컬 CUPS를 비춤 (선택)
+
+tls = true
+state_dir = "/var/lib/printbridge"
+
+[scan]
+# 망 B의 릴레이가 VPN으로 접속할 주소. 인증이 없으므로 VPN 주소에만 연다.
+listen = "10.8.0.1:8632"
+# 스캔 파일 보관 위치. 생략하면 <state_dir>/scans.
+# dir = "/srv/scans"
+
+# 망 A용 관제 화면: https://<SBC>:8631/
+[[upstream]]
+url = "ipps://127.0.0.1:631"
+listen = ":8631"
+scan_url = "http://10.8.0.1:8632"
+# 망 A의 AirPrint 광고는 CUPS + Avahi가 이미 하므로 중복 광고하지 않는다.
+advertise = false

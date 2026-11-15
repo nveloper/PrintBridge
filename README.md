@@ -84,7 +84,7 @@ Port 631
 ```sh
 go build -o printbridge ./cmd/printbridge
 sudo install -m755 printbridge /usr/local/bin/
-sudo install -Dm644 deploy/config.example.toml /etc/printbridge/config.toml   # 수정할 것
+sudo install -Dm644 deploy/config.example.toml /etc/printbridge/config.toml   # 수정할 것 (SBC는 config.sbc.example.toml)
 sudo install -m644 deploy/printbridge.service /etc/systemd/system/
 
 # 업스트림 연결, 발견된 큐, 광고될 TXT 레코드를 미리 확인
@@ -97,6 +97,37 @@ sudo systemctl enable --now printbridge
 Apple 기기에서 인쇄할 수 있다. 없으면 SBC에 `cups-filters`가 빠진 것이다.
 
 다른 아키텍처는 `GOOS=linux GOARCH=arm64 go build ...`.
+
+## 3. 스캔
+
+복합기의 스캐너도 관제 화면에서 쓸 수 있다. 화면 상단의 **Scan** 메뉴에서 스캐너·색상·해상도·
+용지 크기·파일 형식(PDF/JPEG/PNG)을 고르고 스캔하면, 결과가 목록에 쌓이고 내려받거나 지울 수 있다.
+
+```
+ 브라우저 ──▶ 릴레이(망 B) /scan/ ──VPN──▶ SBC의 스캔 서비스 ──▶ scanimage(SANE) ──USB──▶ 스캐너
+```
+
+- 스캔 서비스는 스캐너가 물린 **SBC에서** 돈다. 같은 `printbridge` 바이너리에 설정의 `[scan]`만 넣으면 된다
+  (`deploy/config.sbc.example.toml`).
+- 릴레이는 `scan_url`이 지정되면 `/scan/`을 그 서비스로 넘기고 CUPS 화면에 Scan 메뉴를 추가한다.
+- 망 A에서도 같은 화면을 쓰려면 SBC에서 로컬 CUPS를 `advertise = false`로 비추면 된다(예시 설정 참고).
+
+SBC 준비:
+
+```sh
+sudo apt install sane-utils
+scanimage -L        # 스캐너가 보이는지 확인. 여기서 안 보이면 PrintBridge에서도 안 보인다.
+```
+
+스캐너 드라이버(SANE 백엔드)도 프린터 드라이버처럼 SBC 쪽 몫이다. `scanimage -L`에 아무것도 안 나오면
+해당 모델을 지원하는 백엔드(예: Epson의 `epsonscan2`)를 설치해야 한다. systemd로 띄울 때는 서비스가
+`scanner` 그룹 권한을 갖는다(유닛 파일에 포함).
+
+제약:
+
+- 한 번에 한 장, 파일 하나다. 여러 장을 하나의 PDF로 묶는 기능은 아직 없다.
+- 스캔 파일은 지울 때까지 SBC에 남고, 관제 화면에 접근할 수 있는 사람은 누구나 모든 파일을 보고 지울 수 있다.
+- 스캔 서비스 자체에는 인증이 없다. `listen`은 VPN 주소나 루프백으로만 둔다.
 
 ## 동작 방식
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -25,6 +26,16 @@ type Config struct {
 	StateDir string `toml:"state_dir"`
 	// Upstreams are the print servers to relay.
 	Upstreams []*Upstream `toml:"upstream"`
+	// Scan, if present, runs the scan service on this machine (the
+	// one the scanner is plugged into).
+	Scan *ScanConfig `toml:"scan"`
+}
+
+// ScanConfig configures the local scan service.
+type ScanConfig struct {
+	Listen    string `toml:"listen"`    // default "127.0.0.1:8632"
+	Dir       string `toml:"dir"`       // default <state_dir>/scans
+	Scanimage string `toml:"scanimage"` // default "scanimage"
 }
 
 // Upstream is one IPP server (typically CUPS) that is mirrored 1:1 on a
@@ -35,6 +46,14 @@ type Upstream struct {
 	// Printers are the resource paths to advertise, e.g.
 	// "printers/EPSON_L3206". Empty: ask CUPS for its shared queues.
 	Printers []string `toml:"printers"`
+	// ScanURL is the scan service to show under /scan/, e.g.
+	// "http://10.8.0.1:8632". Empty: no scanning.
+	ScanURL string `toml:"scan_url"`
+	// Advertise controls the mDNS announcements; set it to false on
+	// the print server itself, where CUPS already announces.
+	Advertise *bool `toml:"advertise"`
+
+	scan *url.URL
 
 	base *url.URL // parsed URL, port always explicit, no path
 
@@ -52,8 +71,16 @@ func LoadConfig(path string) (*Config, error) {
 	if u := md.Undecoded(); len(u) > 0 {
 		return nil, fmt.Errorf("unknown config key %q", u[0].String())
 	}
-	if len(cfg.Upstreams) == 0 {
-		return nil, fmt.Errorf("no [[upstream]] configured")
+	if len(cfg.Upstreams) == 0 && cfg.Scan == nil {
+		return nil, fmt.Errorf("neither [[upstream]] nor [scan] configured")
+	}
+	if cfg.Scan != nil {
+		if cfg.Scan.Listen == "" {
+			cfg.Scan.Listen = "127.0.0.1:8632"
+		}
+		if cfg.Scan.Dir == "" {
+			cfg.Scan.Dir = filepath.Join(cfg.StateDir, "scans")
+		}
 	}
 	seen := map[string]bool{}
 	for _, u := range cfg.Upstreams {
@@ -91,11 +118,21 @@ func (u *Upstream) init() error {
 	if u.Listen == "" {
 		u.Listen = ":631"
 	}
+	if u.ScanURL != "" {
+		u.scan, err = url.Parse(u.ScanURL)
+		if err != nil || (u.scan.Scheme != "http" && u.scan.Scheme != "https") || u.scan.Host == "" {
+			return fmt.Errorf("scan_url %q: must be http://host:port", u.ScanURL)
+		}
+		u.scan.Path = ""
+	}
 	for i, p := range u.Printers {
 		u.Printers[i] = "/" + strings.Trim(p, "/")
 	}
 	return nil
 }
+
+// Advertised reports whether the upstream's printers are announced.
+func (u *Upstream) Advertised() bool { return u.Advertise == nil || *u.Advertise }
 
 // httpBase returns the http(s)://host:port the upstream is reached at.
 func (u *Upstream) httpBase() string {

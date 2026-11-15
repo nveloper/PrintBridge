@@ -371,3 +371,47 @@ func TestTheme(t *testing.T) {
 		}
 	}
 }
+
+func TestScanMount(t *testing.T) {
+	fp, up, _ := setup(t, false)
+	scanSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "scan:"+r.Method+" "+r.URL.Path+" "+r.Header.Get("X-PrintBridge"))
+	}))
+	defer scanSrv.Close()
+	up.ScanURL = scanSrv.URL
+	if err := up.init(); err != nil {
+		t.Fatal(err)
+	}
+	rs := httptest.NewServer(NewRelay(up, 631, false, NewUpstreamClient()))
+	defer rs.Close()
+
+	fp.gotHost = ""
+	req, _ := http.NewRequest("DELETE", rs.URL+"/scan/files/a.pdf", nil)
+	req.Header.Set("X-PrintBridge", "1")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(b) != "scan:DELETE /scan/files/a.pdf 1" || fp.gotHost != "" {
+		t.Errorf("scan request: %q (print server reached: %v)", b, fp.gotHost != "")
+	}
+
+	// Paths that merely start with "scan" still go to the print server.
+	resp, _ = http.Get(rs.URL + "/scanner.png")
+	b, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(b) != "PNG:/scanner.png" {
+		t.Errorf("/scanner.png = %q", b)
+	}
+
+	req, _ = http.NewRequest("GET", rs.URL+"/printers/", nil)
+	req.Header.Set("Accept", "text/html")
+	resp, _ = http.DefaultClient.Do(req)
+	b, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(b), `<li><a href="/">Home</a></li><li><a href="/scan/">Scan</a></li></ul>`) {
+		t.Errorf("Scan link not added to the navigation: %s", b)
+	}
+}

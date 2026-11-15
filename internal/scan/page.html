@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scan - PrintBridge</title>
+<link rel="stylesheet" href="/cups.css">
+<link rel="shortcut icon" href="/apple-touch-icon.png" type="image/png">
+<style>
+/* Scan page layout; colours and controls come from /cups.css. */
+.scan-grid { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 32px; align-items: start; }
+.scan-form { display: grid; gap: 4px; padding: 20px; border-radius: var(--r-md, 12px); background: var(--page, #eee); }
+.scan-form label { display: grid; gap: 2px; margin-top: 8px; color: var(--on-surface-variant, #444); font-size: 13px; font-weight: 500; }
+.scan-form select { width: 100%; margin: 0; background-color: var(--surface, #fff); }
+.scan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 16px; }
+.scan-actions button.primary { border-color: transparent; background: var(--primary, #634b9f); color: var(--on-primary, #fff); }
+.scan-actions button.primary:hover { background: var(--primary, #634b9f); box-shadow: inset 0 0 0 99px rgb(255 255 255 / .1); }
+button:disabled { opacity: .45; cursor: default; pointer-events: none; }
+.scan-status { min-height: 24px; margin: 12px 0 0; font-size: 14px; color: var(--on-surface-variant, #444); }
+.scan-status.error { padding: 10px 14px; border-radius: var(--r-md, 12px); background: var(--error-container, #fdd); color: var(--on-error-container, #600); }
+.scan-status.busy::before {
+  content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px;
+  border: 2px solid var(--outline-variant, #ccc); border-top-color: var(--primary, #634b9f); border-radius: 50%;
+  animation: scan-spin .8s linear infinite;
+}
+@keyframes scan-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .scan-status.busy::before { animation: none; } }
+.scan-files td.thumb { width: 72px; }
+.scan-files .thumb img, .scan-files .thumb span {
+  display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--r-sm, 8px);
+  background: var(--field, #e5e5e5); object-fit: cover; color: var(--on-surface-variant, #444); font-size: 11px; font-weight: 600;
+}
+.scan-files td.name { min-width: 200px; word-break: break-all; }
+.scan-files td.meta { color: var(--on-surface-variant, #444); font-size: 13px; white-space: nowrap; }
+.scan-files td.act { text-align: right; white-space: nowrap; }
+.scan-files a.btn {
+  display: inline-flex; align-items: center; min-height: 40px; padding: 0 20px; border-radius: var(--r-full, 999px);
+  background: var(--secondary-container, #dfd8fe); color: var(--on-secondary-container, #1f1640); font-size: 14px; font-weight: 500; text-decoration: none;
+}
+.scan-files button { margin: 0 0 0 4px; padding: 0 16px; }
+.scan-empty { padding: 32px 0; color: var(--on-surface-variant, #444); text-align: center; }
+@media (max-width: 860px) {
+  .scan-grid { grid-template-columns: 1fr; gap: 16px; }
+  .scan-files td.meta.size { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="cups-header">
+  <ul>
+    <li><a href="/">PrintBridge</a></li>
+    <li><a href="/">Home</a></li>
+    <li><a href="/admin">Administration</a></li>
+    <li><a href="/classes/">Classes</a></li>
+    <li><a href="/help/">Help</a></li>
+    <li><a href="/jobs/">Jobs</a></li>
+    <li><a href="/printers/">Printers</a></li>
+    <li><a class="active" href="/scan/">Scan</a></li>
+  </ul>
+</div>
+<div class="cups-body">
+  <h1 data-t="title">Scan</h1>
+  <div class="scan-grid">
+    <div>
+      <form class="scan-form" id="form">
+        <label><span data-t="scanner">Scanner</span><select id="device"></select></label>
+        <label id="l-source"><span data-t="source">Source</span><select id="source"></select></label>
+        <label id="l-mode"><span data-t="mode">Colour</span><select id="mode"></select></label>
+        <label id="l-resolution"><span data-t="resolution">Resolution</span><select id="resolution"></select></label>
+        <label id="l-paper"><span data-t="paper">Paper size</span><select id="paper"></select></label>
+        <label><span data-t="format">File format</span>
+          <select id="format"><option value="pdf">PDF</option><option value="jpeg">JPEG</option><option value="png">PNG</option></select></label>
+        <div class="scan-actions">
+          <button type="submit" class="primary" id="go" data-t="scan" disabled>Scan</button>
+          <button type="button" id="refresh" data-t="refresh">Find scanners</button>
+        </div>
+      </form>
+      <p class="scan-status" id="status" role="status" aria-live="polite"></p>
+    </div>
+    <div>
+      <h2 class="title" data-t="files" style="margin-top:0">Scanned files</h2>
+      <table class="list scan-files"><tbody id="files"></tbody></table>
+      <p class="scan-empty" id="empty" data-t="empty" hidden>Nothing scanned yet.</p>
+    </div>
+  </div>
+</div>
+<div class="cups-footer">PrintBridge</div>
+<script>
+(function () {
+  var ko = (navigator.language || '').toLowerCase().indexOf('ko') === 0;
+  var T = ko ? {
+    title: '스캔', scanner: '스캐너', source: '급지 방식', mode: '색상', resolution: '해상도', paper: '용지 크기',
+    format: '파일 형식', scan: '스캔', refresh: '스캐너 찾기', files: '스캔한 파일', empty: '아직 스캔한 파일이 없습니다.',
+    download: '다운로드', del: '삭제', confirmDel: '이 파일을 삭제할까요?', scanning: '스캔 중입니다…',
+    searching: '스캐너를 찾는 중입니다…', none: '스캐너를 찾지 못했습니다. 전원과 USB 연결을 확인한 뒤 "스캐너 찾기"를 눌러 주세요.',
+    done: '스캔 완료: ', failed: '스캔 실패: ', offline: '스캔 서비스에 연결할 수 없습니다.', max: '전체 영역', photo: '사진 10×15',
+    Color: '컬러', Gray: '흑백(회색조)', Lineart: '흑백(선화)', Flatbed: '평판', 'Automatic Document Feeder': '자동 급지(ADF)', ADF: '자동 급지(ADF)'
+  } : {
+    download: 'Download', del: 'Delete', confirmDel: 'Delete this file?', scanning: 'Scanning…', searching: 'Looking for scanners…',
+    none: 'No scanner found. Check power and the USB cable, then press "Find scanners".', done: 'Scanned: ', failed: 'Scan failed: ',
+    offline: 'Cannot reach the scan service.', max: 'Full area', photo: 'Photo 10×15', Gray: 'Greyscale', Lineart: 'Black and white'
+  };
+  function t(k) { return T[k] || k; }
+  if (ko) {
+    document.documentElement.lang = 'ko';
+    document.title = '스캔 - PrintBridge';
+    document.querySelectorAll('[data-t]').forEach(function (e) { e.textContent = t(e.dataset.t); });
+  }
+
+  var $ = function (id) { return document.getElementById(id); };
+  var devices = [], busy = false;
+
+  function status(msg, cls) { var s = $('status'); s.textContent = msg || ''; s.className = 'scan-status' + (cls ? ' ' + cls : ''); }
+  function setBusy(b) { busy = b; $('go').disabled = b || !devices.length; $('refresh').disabled = b; }
+
+  function fill(sel, values, label, keep) {
+    var prev = sel.value;
+    sel.textContent = '';
+    values.forEach(function (v) {
+      var o = document.createElement('option');
+      o.value = v; o.textContent = label ? label(v) : v;
+      sel.appendChild(o);
+    });
+    if (values.map(String).indexOf(prev) >= 0) sel.value = prev; else if (keep !== undefined && values.map(String).indexOf(String(keep)) >= 0) sel.value = keep;
+    sel.closest('label').hidden = !values.length;
+  }
+
+  function showDevice() {
+    var d = devices.filter(function (x) { return x.id === $('device').value; })[0];
+    if (!d) { ['source', 'mode', 'resolution', 'paper'].forEach(function (k) { fill($(k), []); }); return; }
+    fill($('source'), d.sources || [], t);
+    fill($('mode'), d.modes || [], t, 'Color');
+    fill($('resolution'), d.resolutions || [], function (r) { return r + ' dpi'; }, 300);
+    var sizes = { a4: [210, 297], letter: [215.9, 279.4], a5: [148, 210], photo: [100, 150] };
+    var papers = d.maxX ? ['max'].concat(Object.keys(sizes).filter(function (k) { return sizes[k][0] <= d.maxX + 1 && sizes[k][1] <= d.maxY + 1; })) : [];
+    fill($('paper'), papers, function (p) { return p === 'max' || p === 'photo' ? t(p) : p === 'letter' ? 'Letter' : p.toUpperCase(); }, 'a4');
+  }
+
+  function size(n) { return n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1024 / 1024).toFixed(1) + ' MB'; }
+
+  function showFiles(files) {
+    var tb = $('files');
+    tb.textContent = '';
+    $('empty').hidden = files.length > 0;
+    files.forEach(function (f) {
+      var url = '/scan/files/' + encodeURIComponent(f.name);
+      var tr = tb.insertRow();
+      var thumb = tr.insertCell(); thumb.className = 'thumb';
+      if (/\.pdf$/.test(f.name)) { var s = document.createElement('span'); s.textContent = 'PDF'; thumb.appendChild(s); }
+      else { var img = document.createElement('img'); img.loading = 'lazy'; img.alt = ''; img.src = url + '?inline'; thumb.appendChild(img); }
+      var name = tr.insertCell(); name.className = 'name';
+      var open = document.createElement('a'); open.href = url + '?inline'; open.target = '_blank'; open.textContent = f.name; name.appendChild(open);
+      var when = tr.insertCell(); when.className = 'meta'; when.textContent = new Date(f.time).toLocaleString();
+      var sz = tr.insertCell(); sz.className = 'meta size'; sz.textContent = size(f.size);
+      var act = tr.insertCell(); act.className = 'act';
+      var dl = document.createElement('a'); dl.className = 'btn'; dl.href = url; dl.download = f.name; dl.textContent = t('download'); act.appendChild(dl);
+      var rm = document.createElement('button'); rm.type = 'button'; rm.textContent = t('del');
+      rm.onclick = function () {
+        if (!confirm(t('confirmDel') + '\n' + f.name)) return;
+        fetch(url, { method: 'DELETE', headers: { 'X-PrintBridge': '1' } }).then(function () { load(false, true); });
+      };
+      act.appendChild(rm);
+    });
+  }
+
+  function load(refresh, quiet) {
+    if (!quiet) { setBusy(true); status(t('searching'), 'busy'); }
+    return fetch('/scan/api/state' + (refresh ? '?refresh' : ''))
+      .then(function (r) { return r.json(); })
+      .then(function (s) {
+        devices = s.devices || [];
+        fill($('device'), devices.map(function (d) { return d.id; }), function (id) {
+          return devices.filter(function (d) { return d.id === id; })[0].name;
+        });
+        showDevice();
+        showFiles(s.files || []);
+        if (!quiet) { setBusy(false); if (s.error) status(s.error, 'error'); else status(devices.length ? '' : t('none'), devices.length ? '' : 'error'); }
+      })
+      .catch(function () { if (!quiet) { setBusy(false); status(t('offline'), 'error'); } });
+  }
+
+  $('device').onchange = showDevice;
+  $('refresh').onclick = function () { load(true); };
+  $('form').onsubmit = function (e) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true); status(t('scanning'), 'busy');
+    fetch('/scan/api/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-PrintBridge': '1' },
+      body: JSON.stringify({
+        device: $('device').value, source: $('source').value, mode: $('mode').value,
+        resolution: parseInt($('resolution').value, 10) || 0, paper: $('paper').value || 'max', format: $('format').value
+      })
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        return load(false, true).then(function () {
+          setBusy(false);
+          if (res.ok) status(t('done') + res.j.file); else status(t('failed') + (res.j.error || ''), 'error');
+        });
+      })
+      .catch(function () { setBusy(false); status(t('offline'), 'error'); });
+  };
+  load(false);
+})();
+</script>
+</body>
+</html>
