@@ -98,25 +98,12 @@ button:disabled { opacity: .45; cursor: default; pointer-events: none; }
 <div class="cups-footer">PrintBridge</div>
 <script>
 (function () {
-  var ko = (navigator.language || '').toLowerCase().indexOf('ko') === 0;
-  var T = ko ? {
-    title: '스캔', scanner: '스캐너', source: '급지 방식', mode: '색상', resolution: '해상도', paper: '용지 크기',
-    format: '파일 형식', scan: '스캔', refresh: '스캐너 찾기', files: '스캔한 파일', empty: '아직 스캔한 파일이 없습니다.',
-    download: '다운로드', del: '삭제', confirmDel: '이 파일을 삭제할까요?', scanning: '스캔 중입니다…',
-    searching: '스캐너를 찾는 중입니다…', none: '스캐너를 찾지 못했습니다. 전원과 USB 연결을 확인한 뒤 "스캐너 찾기"를 눌러 주세요.',
-    done: '스캔 완료: ', failed: '스캔 실패: ', offline: '스캔 서비스에 연결할 수 없습니다.', max: '전체 영역', photo: '사진 10×15',
-    Color: '컬러', Gray: '흑백(회색조)', Lineart: '흑백(선화)', Flatbed: '평판', 'Automatic Document Feeder': '자동 급지(ADF)', ADF: '자동 급지(ADF)'
-  } : {
+  var T = {
     download: 'Download', del: 'Delete', confirmDel: 'Delete this file?', scanning: 'Scanning…', searching: 'Looking for scanners…',
     none: 'No scanner found. Check power and the USB cable, then press "Find scanners".', done: 'Scanned: ', failed: 'Scan failed: ',
     offline: 'Cannot reach the scan service.', max: 'Full area', photo: 'Photo 10×15', Gray: 'Greyscale', Lineart: 'Black and white'
   };
   function t(k) { return T[k] || k; }
-  if (ko) {
-    document.documentElement.lang = 'ko';
-    document.title = '스캔 - PrintBridge';
-    document.querySelectorAll('[data-t]').forEach(function (e) { e.textContent = t(e.dataset.t); });
-  }
 
   var $ = function (id) { return document.getElementById(id); };
   var devices = [], busy = false;

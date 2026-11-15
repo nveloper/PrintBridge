@@ -2,13 +2,7 @@
 (function () {
   var body = document.querySelector('.cups-body');
   if (!body) return;
-  var ko = (navigator.language || '').toLowerCase().indexOf('ko') === 0;
-  var T = ko ? {
-    title: '관리 잠금',
-    desc: '켜면 프린터 추가·삭제·수정과 서버 설정 변경에 로그인이 필요합니다. 인쇄, 프린터 일시정지·재개, 작업 취소, 스캔은 항상 로그인 없이 됩니다.',
-    on: '잠김: 관리 작업에 로그인 필요', off: '열림: 모든 작업을 로그인 없이',
-    saving: '적용 중입니다. 인쇄 서버가 설정을 다시 읽습니다…', failed: '변경하지 못했습니다: ', login: '로그인이 필요합니다.'
-  } : {
+  var T = {
     title: 'Administration lock',
     desc: 'When on, adding, deleting and modifying printers and changing server settings need a login. Printing, pausing and resuming printers, cancelling jobs and scanning never do.',
     on: 'Locked: administration needs a login', off: 'Open: everything works without a login',
