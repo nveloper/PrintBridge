@@ -19,10 +19,14 @@ import (
 	"time"
 
 	"github.com/staticdodoubleg/printbridge/internal/bridge"
+	"github.com/staticdodoubleg/printbridge/internal/cupsconf"
 	"github.com/staticdodoubleg/printbridge/internal/scan"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "cups-access" {
+		os.Exit(cupsAccess(os.Args[2:]))
+	}
 	cfgPath := flag.String("config", "/etc/printbridge/config.toml", "configuration file")
 	probe := flag.Bool("probe", false, "query the upstream printers, print what would be advertised, and exit")
 	flag.Parse()
@@ -136,4 +140,54 @@ func runProbe(cfg *bridge.Config, hc *http.Client) int {
 		cancel()
 	}
 	return rc
+}
+
+// cupsAccess edits the local cupsd.conf: "printbridge cups-access
+// open|lock|status". Run as root on the print server.
+func cupsAccess(args []string) int {
+	fs := flag.NewFlagSet("cups-access", flag.ExitOnError)
+	path := fs.String("conf", "/etc/cups/cupsd.conf", "cupsd.conf to edit")
+	allow := fs.String("allow", "", "comma separated networks to let in, e.g. @LOCAL,10.8.0.0/24")
+	fs.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: printbridge cups-access [-conf FILE] [-allow NETS] open|lock|status")
+		fs.PrintDefaults()
+	}
+	fs.Parse(args)
+	conf, err := os.ReadFile(*path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	updated := conf
+	switch fs.Arg(0) {
+	case "status":
+		fmt.Println(map[bool]string{true: "locked: administration needs a login", false: "open: no login needed"}[cupsconf.Locked(conf)])
+		return 0
+	case "open":
+		updated = cupsconf.Apply(conf, false)
+	case "lock":
+		updated = cupsconf.Apply(conf, true)
+	default:
+		fs.Usage()
+		return 2
+	}
+	if *allow != "" {
+		updated = cupsconf.Allow(updated, strings.Split(*allow, ","))
+	}
+	if string(updated) == string(conf) {
+		fmt.Println("already set; nothing changed")
+		return 0
+	}
+	if _, err := os.Stat(*path + ".orig"); err != nil { // keep the first original only
+		if err := os.WriteFile(*path+".orig", conf, 0o640); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+	}
+	if err := os.WriteFile(*path, updated, 0o640); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Printf("%s updated (original kept as %s.orig). Apply with: systemctl restart cups\n", *path, *path)
+	return 0
 }

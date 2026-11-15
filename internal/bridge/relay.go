@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"crypto/tls"
 	"embed"
+	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -17,6 +19,8 @@ import (
 	"time"
 
 	"github.com/OpenPrinting/goipp"
+
+	"github.com/staticdodoubleg/printbridge/internal/cupsconf"
 )
 
 const (
@@ -58,6 +62,19 @@ const brandLink = `<a href="/">PrintBridge</a>`
 var navEndRe = regexp.MustCompile(`(?is)(class="cups-header">.*?)(</ul>)`)
 
 const scanLink = `<li><a href="/scan/">Scan</a></li>`
+
+// The Administration page gets a switch for the administration lock.
+//
+//go:embed access.js
+var accessJS []byte
+
+const (
+	accessPath   = "/.printbridge/access"
+	accessScript = `<script src="/.printbridge/access.js"></script>`
+	cupsdConf    = "/admin/conf/cupsd.conf"
+)
+
+var bodyEndRe = regexp.MustCompile(`(?i)</body>`)
 
 // Relay is the HTTP handler mirroring one upstream server: IPP as well
 // as its web interface.
@@ -130,6 +147,16 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		w.Header().Set("Cache-Control", "max-age=300")
 		http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(themeCSS))
+		return
+	}
+	switch req.URL.Path {
+	case accessPath:
+		r.serveAccess(w, req)
+		return
+	case accessPath + ".js":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "max-age=300")
+		http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(accessJS))
 		return
 	}
 	if r.Theme && strings.HasPrefix(req.URL.Path, themePrefix) {
@@ -265,6 +292,9 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		if r.scan != nil {
 			page = navEndRe.ReplaceAll(page, []byte("${1}"+scanLink+"${2}"))
 		}
+		if p := strings.TrimSuffix(req.URL.Path, "/"); p == "/admin" && resp.StatusCode == http.StatusOK {
+			page = bodyEndRe.ReplaceAll(page, []byte(accessScript+"</body>"))
+		}
 		out.Set("Content-Length", strconv.Itoa(len(page)))
 		w.WriteHeader(resp.StatusCode)
 		w.Write(page)
@@ -298,4 +328,87 @@ func stripSecure(cookie string) string {
 		}
 	}
 	return strings.Join(kept, ";")
+}
+
+// serveAccess reads and changes the administration lock by editing the
+// upstream's cupsd.conf through CUPS's own configuration endpoint. The
+// caller's credentials are passed along, so CUPS decides who may do
+// this: anyone while administration is open, administrators once it is
+// locked.
+func (r *Relay) serveAccess(w http.ResponseWriter, req *http.Request) {
+	conf := func(method string, body []byte) (int, []byte, http.Header, error) {
+		up, err := http.NewRequestWithContext(req.Context(), method, r.up.httpBase()+cupsdConf, bytes.NewReader(body))
+		if err != nil {
+			return 0, nil, nil, err
+		}
+		if a := req.Header.Get("Authorization"); a != "" {
+			up.Header.Set("Authorization", a)
+		}
+		resp, err := r.Client.Do(up)
+		if err != nil {
+			return 0, nil, nil, err
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		return resp.StatusCode, b, resp.Header, err
+	}
+	fail := func(code int, hdr http.Header, msg string) {
+		if code == http.StatusUnauthorized {
+			if v := hdr.Get("WWW-Authenticate"); v != "" {
+				w.Header().Set("WWW-Authenticate", v) // the browser asks and retries
+			}
+			http.Error(w, "login required", http.StatusUnauthorized)
+			return
+		}
+		http.Error(w, msg, http.StatusBadGateway)
+	}
+	reply := func(locked bool) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprintf(w, `{"locked":%v}`+"\n", locked)
+	}
+
+	switch req.Method {
+	case http.MethodGet:
+		code, body, _, err := conf(http.MethodGet, nil)
+		switch {
+		case err != nil:
+			fail(0, nil, "print server unreachable")
+		case code == http.StatusOK:
+			reply(cupsconf.Locked(body))
+		case code == http.StatusUnauthorized || code == http.StatusForbidden:
+			reply(true) // cannot even read it: locked
+		default:
+			fail(code, nil, fmt.Sprintf("print server answered %d", code))
+		}
+
+	case http.MethodPost:
+		if req.Header.Get("X-PrintBridge") == "" { // not sendable cross-site
+			http.Error(w, "missing X-PrintBridge header", http.StatusForbidden)
+			return
+		}
+		var q struct{ Locked bool }
+		if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 1024)).Decode(&q); err != nil {
+			http.Error(w, "malformed request", http.StatusBadRequest)
+			return
+		}
+		code, body, hdr, err := conf(http.MethodGet, nil)
+		if err != nil || code != http.StatusOK {
+			fail(code, hdr, fmt.Sprintf("cannot read the print server configuration (%d)", code))
+			return
+		}
+		updated := cupsconf.Apply(body, q.Locked)
+		if !bytes.Equal(updated, body) {
+			code, _, hdr, err = conf(http.MethodPut, updated)
+			if err != nil || code/100 != 2 {
+				fail(code, hdr, fmt.Sprintf("cannot write the print server configuration (%d)", code))
+				return
+			}
+			log.Printf("[%s] administration lock set to %v by %s", r.up.base.Host, q.Locked, req.RemoteAddr)
+		}
+		reply(q.Locked)
+
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
 }

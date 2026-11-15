@@ -23,6 +23,7 @@ type fakePrinter struct {
 	gotHost    string
 	gotChunked bool
 	gotReferer string
+	conf       string // cupsd.conf
 }
 
 func (f *fakePrinter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -30,6 +31,21 @@ func (f *fakePrinter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.gotHost = r.Host
 		f.gotReferer = r.Header.Get("Referer")
 		switch {
+		case r.URL.Path == "/admin/conf/cupsd.conf":
+			// Like CUPS: readable and writable until locked, then
+			// only with credentials.
+			if strings.Contains(f.conf, "Require") && r.Header.Get("Authorization") == "" {
+				w.Header().Set("WWW-Authenticate", `Basic realm="CUPS"`)
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			if r.Method == "PUT" {
+				b, _ := io.ReadAll(r.Body)
+				f.conf = string(b)
+				w.WriteHeader(http.StatusCreated)
+				return
+			}
+			io.WriteString(w, f.conf)
 		case strings.HasSuffix(r.URL.Path, ".png"):
 			w.Header().Set("Content-Type", "image/png")
 			io.WriteString(w, "PNG:"+r.URL.Path)
@@ -48,7 +64,7 @@ func (f *fakePrinter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
       <ul>
 	<li><a href="https://openprinting.github.io/cups/" target="_blank">OpenPrinting CUPS</a></li>
 	<li><a href="/">Home</a></li></ul></div>`)
-			io.WriteString(w, `<a href="/admin">Admin</a> <a href="http://`+r.Host+`/jobs">Jobs</a>`)
+			io.WriteString(w, `<a href="/admin">Admin</a> <a href="http://`+r.Host+`/jobs">Jobs</a></body>`)
 		}
 		return
 	}
@@ -211,7 +227,7 @@ func TestWebInterface(t *testing.T) {
 	}
 
 	resp, page := get("GET", "/printers/Test", "")
-	if want := `<a href="/admin">Admin</a> <a href="http://relay.local:631/jobs">Jobs</a>`; !strings.HasSuffix(page, want) {
+	if want := `<a href="/admin">Admin</a> <a href="http://relay.local:631/jobs">Jobs</a>`; !strings.Contains(page, want) {
 		t.Errorf("page = %q", page)
 	}
 	if !strings.Contains(page, "OpenPrinting CUPS") {
@@ -413,5 +429,64 @@ func TestScanMount(t *testing.T) {
 	resp.Body.Close()
 	if !strings.Contains(string(b), `<li><a href="/">Home</a></li><li><a href="/scan/">Scan</a></li></ul>`) {
 		t.Errorf("Scan link not added to the navigation: %s", b)
+	}
+}
+
+func TestAccessLock(t *testing.T) {
+	fp, _, rs := setup(t, false)
+	fp.conf = "<Location /admin/conf>\n  Order allow,deny\n</Location>\n"
+	call := func(method, body string, hdr map[string]string) (int, string, http.Header) {
+		req, _ := http.NewRequest(method, rs.URL+"/.printbridge/access", strings.NewReader(body))
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, strings.TrimSpace(string(b)), resp.Header
+	}
+	own := map[string]string{"X-PrintBridge": "1"}
+
+	if code, body, _ := call("GET", "", nil); code != 200 || body != `{"locked":false}` {
+		t.Errorf("initial state = %d %s", code, body)
+	}
+	if code, _, _ := call("POST", `{"locked":true}`, nil); code != 403 {
+		t.Errorf("cross-site style POST = %d", code)
+	}
+	if code, body, _ := call("POST", `{"locked":true}`, own); code != 200 || body != `{"locked":true}` {
+		t.Errorf("lock = %d %s", code, body)
+	}
+	if !strings.Contains(fp.conf, "<Location /admin/conf>\n  AuthType Default\n  Require user @SYSTEM\n") {
+		t.Errorf("config after lock: %q", fp.conf)
+	}
+	if code, body, _ := call("GET", "", nil); code != 200 || body != `{"locked":true}` {
+		t.Errorf("locked state = %d %s", code, body)
+	}
+	// Unlocking needs a login; the challenge reaches the browser.
+	code, _, hdr := call("POST", `{"locked":false}`, own)
+	if code != 401 || hdr.Get("WWW-Authenticate") != `Basic realm="CUPS"` {
+		t.Errorf("unlock without login = %d %q", code, hdr.Get("WWW-Authenticate"))
+	}
+	if !strings.Contains(fp.conf, "Require") {
+		t.Error("unlocked without credentials")
+	}
+	own["Authorization"] = "Basic YWRtaW46cHc="
+	if code, body, _ := call("POST", `{"locked":false}`, own); code != 200 || body != `{"locked":false}` || strings.Contains(fp.conf, "Require") {
+		t.Errorf("unlock with login = %d %s; config %q", code, body, fp.conf)
+	}
+
+	// The switch is added to the Administration page only.
+	for path, want := range map[string]bool{"/admin": true, "/admin/": true, "/printers/": false} {
+		req, _ := http.NewRequest("GET", rs.URL+path, nil)
+		req.Header.Set("Accept", "text/html")
+		resp, _ := http.DefaultClient.Do(req)
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if got := strings.Contains(string(b), "/.printbridge/access.js"); got != want {
+			t.Errorf("%s: switch script present = %v", path, got)
+		}
 	}
 }

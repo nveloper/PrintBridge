@@ -56,24 +56,39 @@ sudo cupsctl --share-printers --remote-admin
 sudo lpadmin -p <큐 이름> -o printer-is-shared=true
 ```
 
-`/etc/cups/cupsd.conf` 에서 VPN 쪽으로도 수신하고, 릴레이의 VPN 주소를 허용한다.
-망 B의 요청은 모두 릴레이의 VPN 주소에서 온 것으로 보인다.
+### 접근 권한
 
-```
-Port 631
-<Location />
-  Allow @LOCAL
-  Allow 10.8.0.0/24      # VPN 대역
-</Location>
-<Location /admin>
-  Allow @LOCAL
-  Allow 10.8.0.0/24
-</Location>
+기본은 **모든 작업을 로그인 없이** 쓰는 것이다. 관리 작업에만 로그인을 요구하려면 관제 화면의
+Administration 맨 아래 **관리 잠금** 토글을 켠다.
+
+| | 잠금 꺼짐 (기본) | 잠금 켜짐 |
+|---|---|---|
+| 인쇄, 스캔, 목록 보기 | 로그인 없음 | 로그인 없음 |
+| 프린터 일시정지·재개, 작업 취소, 테스트 페이지 | 로그인 없음 | 로그인 없음 |
+| 프린터 추가·삭제·수정, 서버 설정 변경, 로그 보기 | 로그인 없음 | 로그인 필요 |
+| 잠금 토글 자체 | 누구나 켤 수 있음 | 끄려면 로그인 필요 |
+
+로그인 계정은 SBC의 리눅스 계정 중 `lpadmin` 그룹에 속한 사용자다(`sudo usermod -aG lpadmin <계정>`).
+별도의 관제 화면 비밀번호는 없다.
+
+SBC에서 처음 한 번 CUPS를 열어 준다. `sbc-setup.sh`가 `printbridge`가 설치되어 있으면 함께 해 준다.
+
+```sh
+sudo deploy/sbc-setup.sh --allow 10.8.0.0/24            # VPN 대역 허용 + 로그인 없이
+# 또는 직접:
+sudo printbridge cups-access -allow @LOCAL,10.8.0.0/24 open   # lock / status 도 있음
+sudo systemctl restart cups
 ```
 
-관리 작업에는 지금처럼 CUPS 계정(`lpadmin` 그룹 사용자) 로그인이 필요하다.
-망 B에서 로그인 없이 관리하게 하려면 CUPS 쪽 정책(`<Policy default>`의 `Require user @SYSTEM`)을
-풀어야 하며, 이는 printbridge가 아니라 CUPS의 설정이다.
+`-allow`는 `cupsd.conf`의 `<Location />`, `/admin` 등에 `Allow` 줄을 넣는다. 망 B의 요청은 모두 릴레이의
+VPN 주소에서 온 것으로 보이므로 VPN 대역을 넣어야 한다. `Port 631`(모든 인터페이스 수신)은 `cupsctl --share-printers`가 설정한다.
+원래 `cupsd.conf`는 `cupsd.conf.orig`로 남는다.
+
+CUPS 관리 화면의 Server Settings("Change Settings")는 `cupsd.conf`의 접근 규칙을 CUPS 방식으로 다시 쓰므로,
+그 뒤에 로그인을 요구하기 시작하면 `printbridge cups-access open`을 다시 실행한다.
+
+잠금이 꺼진 동안에는 관제 화면에 닿는 누구나 프린터를 지우거나 서버 설정 파일을 고칠 수 있다.
+다른 사람의 인쇄 문서 내려받기(CUPS-Get-Document)는 어느 쪽에서도 건드리지 않고 CUPS 기본값대로 둔다.
 
 ## 2. 원격 망의 LXC/VM (printbridge)
 
@@ -149,8 +164,7 @@ scanimage -L        # 스캐너가 보이는지 확인. 여기서 안 보이면 
 
 ## 한계
 
-- 접근 제어는 CUPS에 맡긴다. 릴레이는 아무것도 막지 않으므로 망 B의 누구나 인쇄하고
-  관리 화면을 열 수 있으며, 관리 작업의 보호는 CUPS 로그인뿐이다.
+- 접근 제어는 CUPS에 맡긴다. 릴레이는 아무것도 막지 않으며, 보호 수준은 위의 관리 잠금이 전부다.
 - CUPS 입장에서는 망 B의 모든 사용자가 릴레이의 VPN 주소 하나로 보인다.
 - 릴레이→업스트림 구간은 TLS 인증서를 검증하지 않는다(CUPS가 자체 서명). VPN이나 루프백을 전제로 한다.
 - 인쇄할 기기가 원격 LAN이 아니라 **VPN에 직접 붙은 피어**(예: 외부의 iPhone)라면 mDNS가

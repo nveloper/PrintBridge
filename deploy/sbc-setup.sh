@@ -1,19 +1,25 @@
 #!/bin/sh
 # Set up the CUPS queue for a USB printer on the SBC.
 #
-#   sudo deploy/sbc-setup.sh [--dry-run] [--name QUEUE] [--ppd MODEL] [DEVICE-URI]
+#   sudo deploy/sbc-setup.sh [--dry-run] [--name QUEUE] [--ppd MODEL]
+#                            [--allow NET[,NET]] [--lock] [DEVICE-URI]
 #
 # Finds the USB printer, picks a driver for it, creates a shared queue
-# and turns on printer sharing and remote administration. PrintBridge
-# itself contains no drivers: everything printer-specific lives here.
+# and opens CUPS up: printer sharing on, and no login for anything
+# unless --lock is given (then adding, deleting and modifying printers
+# and changing server settings need one). --allow lets further networks
+# in, e.g. the VPN subnet the relay connects from. PrintBridge itself
+# contains no drivers: everything printer-specific lives here.
 set -eu
 
-DRY= NAME= PPD= URI=
+DRY= NAME= PPD= URI= ALLOW= MODE=open
 while [ $# -gt 0 ]; do
 	case $1 in
 	--dry-run) DRY=1 ;;
 	--name) NAME=$2; shift ;;
 	--ppd) PPD=$2; shift ;;
+	--allow) ALLOW=$2; shift ;;
+	--lock) MODE=lock ;;
 	-*) echo "unknown option $1" >&2; exit 2 ;;
 	*) URI=$1 ;;
 	esac
@@ -82,10 +88,18 @@ echo "Queue:   $NAME"
 run lpadmin -p "$NAME" -E -v "$URI" -m "$ppd" -D "$make $model" -o printer-is-shared=true
 run cupsctl --share-printers --remote-admin
 
+# Login rules and allowed networks (see "printbridge cups-access").
+if command -v printbridge >/dev/null; then
+	run printbridge cups-access -allow "@LOCAL${ALLOW:+,$ALLOW}" "$MODE"
+	run systemctl restart cups
+else
+	echo "printbridge is not installed here; after installing it run:" >&2
+	echo "  printbridge cups-access -allow @LOCAL${ALLOW:+,$ALLOW} $MODE && systemctl restart cups" >&2
+fi
+
 cat <<MSG
 
-Done. Still to do by hand:
-  - allow the VPN subnet in /etc/cups/cupsd.conf (see README), then: systemctl restart cups
+Done. Next:
   - print a test page:  lp -d $NAME /usr/share/cups/data/testprint
   - on the relay:       printbridge -config /etc/printbridge/config.toml -probe
 MSG
