@@ -1,0 +1,23 @@
+# /etc/printbridge/config.toml
+
+# IPP 릴레이가 수신할 주소. 631이 다른 프로세스(CUPS)에 쓰이고 있으면 다른 포트를 써도 된다.
+listen = ":631"
+
+# mDNS 광고를 낼 인터페이스. 비우면 멀티캐스트 가능한 모든 인터페이스.
+# VPN 인터페이스(wg0 등)는 넣지 않는다.
+interfaces = ["eth0"]
+
+# 같은 포트에서 ipps://(TLS)도 제공한다. 인증서는 state_dir에 자체 서명으로 생성된다.
+tls = true
+state_dir = "/var/lib/printbridge"
+
+[[printer]]
+# 릴레이 경로 접두어(/l3206/...). 소문자, 숫자, -, _ 만.
+id = "l3206"
+# VPN 너머 SBC의 CUPS 큐.
+upstream = "ipp://10.8.0.1:631/printers/EPSON_L3206"
+# 선택: 기기에 보일 이름과 위치. 생략하면 CUPS의 값을 쓴다.
+name = "Epson L3206"
+location = "본사 2층"
+
+# 프린터를 더 추가하려면 [[printer]] 블록을 반복한다.
