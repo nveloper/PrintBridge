@@ -5,7 +5,7 @@
 #   sudo sh install.sh sbc   --sbc-ip IP [sbc-setup options]
 #
 # --sbc-ip is the address the relay reaches the SBC at (its VPN address,
-# or its LAN address over a site-to-site VPN), and --interface the relay's LAN
+# or its LAN address when the relay joins network A's VPN), and --interface the relay's LAN
 # interface; both are written into a new /etc/printbridge/config.toml.
 # For "sbc", other options go to deploy/sbc-setup.sh, e.g.
 #   sudo sh install.sh sbc --sbc-ip 10.8.0.1 --allow 10.8.0.0/24

@@ -8,7 +8,7 @@ tls = true
 state_dir = "/var/lib/printbridge"
 
 [scan]
-# 망 B의 릴레이가 접속할 SBC 주소(VPN 주소, 사이트 간 VPN이면 내부망 주소). 인증이 없으므로 이 주소에만 연다.
+# 망 B의 릴레이가 접속할 SBC 주소(SBC의 VPN 주소 또는 내부망 주소). 인증이 없으므로 이 주소에만 연다.
 listen = "10.8.0.1:8632"
 # 스캔 파일 보관 위치. 생략하면 <state_dir>/scans.
 # dir = "/srv/scans"
