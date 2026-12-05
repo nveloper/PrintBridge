@@ -85,8 +85,8 @@ sudo systemctl start printbridge
 - 릴레이의 `-probe` 출력에 프린터 이름과 `pdl=application/pdf,image/urf`가 나오는지
 - 망 B의 아이폰에서 인쇄 메뉴를 열면 프린터가 보이는지
 - 관제 화면이 열리는지
-  - 망 A: `https://<SBC 이름>.local:8631/`
-  - 망 B: `https://<릴레이 이름>.local:631/`
+  - SBC: `https://<SBC IP>:8631/`
+  - 릴레이: `https://<릴레이 IP>:8631/`
   - 자체 서명 인증서라 처음 한 번 브라우저 경고가 뜹니다.
 
 문제가 있으면 해당 장비에서 `journalctl -u printbridge -n 50`을 확인합니다.
@@ -105,14 +105,15 @@ sudo systemctl start printbridge
 
 ### 관제 화면
 
-양쪽 망에서 각각 엽니다.
+SBC와 릴레이 모두 같은 8631 포트로 엽니다. 둘 다 같은 화면(테마 + Scan 메뉴)이고,
+릴레이 쪽은 SBC의 화면을 VPN으로 받아 전달합니다. 631 포트는 인쇄(AirPrint)용입니다.
 
-| 망 | 주소 | 띄우는 곳 |
-|---|---|---|
-| A | `https://<SBC 이름>.local:8631/` | SBC |
-| B | `https://<릴레이 이름>.local:631/` | 릴레이 (SBC의 CUPS 화면을 VPN으로 중계) |
+| 장비 | 주소 |
+|---|---|
+| SBC | `https://<SBC IP>:8631/` |
+| 릴레이 | `https://<릴레이 IP>:8631/` |
 
-`.local` 이름 대신 IP 주소도 됩니다. 화면은 CUPS 웹 화면 그대로입니다(경로도 같음: `/printers/`, `/jobs/`, `/admin`). 프린터 상태, 작업 목록·취소,
+화면은 CUPS 웹 화면 그대로입니다(경로도 같음: `/printers/`, `/jobs/`, `/admin`). 프린터 상태, 작업 목록·취소,
 프린터 일시정지·재개, 테스트 페이지, 프린터 추가·수정을 할 수 있습니다.
 
 ### 스캔

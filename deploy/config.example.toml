@@ -22,4 +22,12 @@ listen = ":631"
 # SBC의 스캔 서비스. 지정하면 관제 화면에 Scan 메뉴가 생긴다.
 scan_url = "http://10.8.0.1:8632"
 
+# 관제 화면: https://<릴레이 IP>:8631/  (SBC의 8631과 같은 화면)
+# 631은 인쇄(AirPrint)용이고, 관제 화면은 SBC와 같은 포트로 따로 연다.
+[[upstream]]
+url = "ipps://10.8.0.1:631"
+listen = ":8631"
+scan_url = "http://10.8.0.1:8632"
+advertise = false
+
 # 프린트 서버가 더 있으면 [[upstream]] 블록을 반복하되 listen 포트를 다르게 준다.
