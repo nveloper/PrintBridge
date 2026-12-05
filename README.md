@@ -52,7 +52,7 @@ AirPrint 광고(mDNS)는 같은 망 안에서만 퍼지고 VPN을 넘지 못합�
 |---|---|---|
 | `--sbc-ip` | 릴레이가 SBC에 접속할 주소. SBC의 VPN 주소 또는 내부망 주소 중 릴레이에서 `ping`이 되는 것 | `10.8.0.1`, `192.168.0.20` |
 | `--allow` | SBC가 받아 줄 릴레이 쪽 대역 (CIDR, SBC만). 보통 VPN 클라이언트 대역. VPN 서버가 NAT를 하면 SBC에는 VPN 서버(공유기)의 내부망 주소로 보이므로 그 주소 | `10.8.0.0/24`, `192.168.1.0/24` |
-| `--interface` | 릴레이의 망 B 쪽 인터페이스 이름 (릴레이에서 `ip -br a`로 확인, 릴레이만) | `eth0` |
+| `--interface` | (선택, 릴레이만) 광고할 인터페이스를 직접 지정. 생략하면 내부망에 붙은 인터페이스를 자동으로 고름 | `eth0` |
 
 ## 설치
 
@@ -74,7 +74,7 @@ scanimage -L
 
 ```sh
 curl -fsSL https://github.com/nveloper/PrintBridge/releases/download/latest/install.sh -o install.sh
-sudo sh install.sh relay --sbc-ip 10.8.0.1 --interface eth0
+sudo sh install.sh relay --sbc-ip 10.8.0.1
 printbridge -config /etc/printbridge/config.toml -probe
 sudo systemctl start printbridge
 ```
@@ -102,7 +102,7 @@ sudo systemctl start printbridge
 
 ```sh
 curl -fsSL https://github.com/nveloper/PrintBridge/releases/download/latest/install.sh -o install.sh
-sudo sh install.sh relay --reset --sbc-ip 10.8.0.1 --interface eth0
+sudo sh install.sh relay --reset --sbc-ip 10.8.0.1
 printbridge -config /etc/printbridge/config.toml -probe
 sudo systemctl start printbridge
 ```
@@ -171,7 +171,7 @@ CUPS 관리 화면의 Server Settings에서 Change Settings를 누르면 CUPS가
 
 | 항목 | 의미 |
 |---|---|
-| `interfaces` | AirPrint 광고를 낼 인터페이스. 비우면 전부. VPN 인터페이스는 넣지 않음 |
+| `interfaces` | AirPrint 광고를 낼 인터페이스. 생략하면 내부망 인터페이스를 자동으로 고름(VPN·도커 등 제외). 고른 결과는 시작 로그에 `advertising on ...`으로 나옴 |
 | `tls` | 같은 포트에서 `ipps://`, `https://` 제공 (기본 `true`) |
 | `theme` | 관제 화면 테마 (기본 `true`) |
 | `state_dir` | 인증서·스캔 파일 위치 (기본 `/var/lib/printbridge`) |

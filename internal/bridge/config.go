@@ -13,8 +13,8 @@ import (
 
 // Config is the on-disk configuration (TOML).
 type Config struct {
-	// Interfaces to advertise on (mDNS). Empty means every multicast
-	// capable interface.
+	// Interfaces to advertise on (mDNS). Empty means the LAN interfaces,
+	// picked automatically (VPN and virtual interfaces left out).
 	Interfaces []string `toml:"interfaces"`
 	// TLS enables ipps:// and https:// on the relay ports (self-signed
 	// certificate).

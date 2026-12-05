@@ -1,8 +1,8 @@
 # /etc/printbridge/config.toml — 원격 망(B)의 릴레이용. SBC용은 config.sbc.example.toml
 
-# mDNS 광고를 낼 인터페이스. 비우면 멀티캐스트 가능한 모든 인터페이스.
-# VPN 인터페이스(wg0 등)는 넣지 않는다.
-interfaces = ["eth0"]
+# mDNS 광고를 낼 인터페이스. 생략하면 내부망에 붙은 인터페이스를 자동으로 고른다
+# (VPN·도커 등 가상 인터페이스 제외). 자동 선택이 틀릴 때만 적는다.
+# interfaces = ["eth0"]
 
 # 같은 포트에서 ipps:// 와 https:// 도 제공한다. 인증서는 state_dir에 자체 서명으로 생성된다.
 # 켜 두면 브라우저 접속은 https로 넘어간다(CUPS 관리 화면 로그인에 필요).

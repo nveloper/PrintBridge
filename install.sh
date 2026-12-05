@@ -5,8 +5,9 @@
 #   sudo sh install.sh sbc   --sbc-ip IP [sbc-setup options]
 #
 # --sbc-ip is the address the relay reaches the SBC at (its VPN address,
-# or its LAN address when the relay joins network A's VPN), and --interface the relay's LAN
-# interface; both are written into a new /etc/printbridge/config.toml.
+# or its LAN address when the relay joins network A's VPN). --interface
+# pins the relay's LAN interface; without it the LAN is found by itself.
+# Both go into a new /etc/printbridge/config.toml.
 # For "sbc", other options go to deploy/sbc-setup.sh, e.g.
 #   sudo sh install.sh sbc --sbc-ip 10.8.0.1 --allow 10.8.0.0/24
 #
@@ -111,7 +112,7 @@ if [ ! -f /etc/printbridge/config.toml ]; then
 		case $host in *:*) host="[$host]" ;; esac
 		sed -i "s/10\.8\.0\.1/$host/g" /etc/printbridge/config.toml
 	fi
-	[ -z "$IFACE" ] || sed -i "s/\"eth0\"/\"$IFACE\"/" /etc/printbridge/config.toml
+	[ -z "$IFACE" ] || sed -i "s/^# interfaces = \[\"eth0\"\]/interfaces = [\"$IFACE\"]/" /etc/printbridge/config.toml
 elif [ -n "$SBC_IP$IFACE" ]; then
 	echo "Keeping existing /etc/printbridge/config.toml; --sbc-ip/--interface not applied." >&2
 fi

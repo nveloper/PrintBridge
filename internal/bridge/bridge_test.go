@@ -490,3 +490,27 @@ func TestAccessLock(t *testing.T) {
 		}
 	}
 }
+
+func TestLanInterfaces(t *testing.T) {
+	lan := net.FlagUp | net.FlagBroadcast | net.FlagMulticast
+	all := []net.Interface{
+		{Name: "lo", Flags: net.FlagUp | net.FlagLoopback | net.FlagMulticast},
+		{Name: "ens18", Flags: lan},
+		{Name: "eth1", Flags: lan},               // no address
+		{Name: "eth2", Flags: lan &^ net.FlagUp}, // down
+		{Name: "wg0", Flags: net.FlagUp | net.FlagPointToPoint},
+		{Name: "tun0", Flags: net.FlagUp | net.FlagPointToPoint | net.FlagMulticast},
+		{Name: "tap0", Flags: lan},
+		{Name: "docker0", Flags: lan},
+		{Name: "veth12ab", Flags: lan},
+		{Name: "vmbr0", Flags: lan},
+	}
+	got := lanInterfaces(all, func(i net.Interface) bool { return i.Name != "eth1" })
+	var names []string
+	for _, i := range got {
+		names = append(names, i.Name)
+	}
+	if strings.Join(names, ",") != "ens18,vmbr0" {
+		t.Errorf("got %v, want [ens18 vmbr0]", names)
+	}
+}

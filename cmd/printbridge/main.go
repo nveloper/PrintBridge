@@ -42,9 +42,21 @@ func main() {
 		os.Exit(runProbe(cfg, hc))
 	}
 
-	ifaces, err := bridge.Interfaces(cfg.Interfaces)
-	if err != nil {
-		log.Fatalf("config: %v", err)
+	var ifaces []net.Interface
+	for _, up := range cfg.Upstreams {
+		if !up.Advertised() {
+			continue
+		}
+		ifaces, err = bridge.Interfaces(cfg.Interfaces)
+		if err != nil {
+			log.Fatalf("config: %v", err)
+		}
+		names := make([]string, len(ifaces))
+		for i, f := range ifaces {
+			names[i] = f.Name
+		}
+		log.Printf("advertising on %s", strings.Join(names, ", "))
+		break
 	}
 	var tlsCfg *tls.Config
 	if cfg.TLS {

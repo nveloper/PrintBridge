@@ -157,8 +157,23 @@ func MDNSHostname() string {
 	return h + ".local"
 }
 
-// Interfaces resolves interface names from the configuration.
+// Interfaces resolves interface names from the configuration. With no
+// names it picks the LAN interfaces itself (see lanInterfaces).
 func Interfaces(names []string) ([]net.Interface, error) {
+	if len(names) == 0 {
+		all, err := net.Interfaces()
+		if err != nil {
+			return nil, err
+		}
+		out := lanInterfaces(all, func(i net.Interface) bool {
+			addrs, err := i.Addrs()
+			return err == nil && len(addrs) > 0
+		})
+		if len(out) == 0 {
+			return nil, fmt.Errorf("no LAN interface found to advertise on; set interfaces in the config")
+		}
+		return out, nil
+	}
 	var out []net.Interface
 	for _, n := range names {
 		i, err := net.InterfaceByName(n)
@@ -171,4 +186,31 @@ func Interfaces(names []string) ([]net.Interface, error) {
 		out = append(out, *i)
 	}
 	return out, nil
+}
+
+// Name prefixes of virtual interfaces that are never the LAN: container
+// and VM plumbing, and VPNs that present themselves as Ethernet (tap).
+var virtualPrefixes = []string{"docker", "br-", "veth", "virbr", "fwbr", "fwpr", "fwln", "tap", "tun", "wg", "zt", "tailscale", "lxc", "cni", "flannel", "kube"}
+
+// lanInterfaces keeps the interfaces mDNS should run on: up, multicast,
+// broadcast (so not a point-to-point VPN link), not loopback, not a
+// known virtual interface, and holding an address.
+func lanInterfaces(all []net.Interface, hasAddr func(net.Interface) bool) []net.Interface {
+	var out []net.Interface
+next:
+	for _, i := range all {
+		const need = net.FlagUp | net.FlagMulticast | net.FlagBroadcast
+		if i.Flags&need != need || i.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
+			continue
+		}
+		for _, p := range virtualPrefixes {
+			if strings.HasPrefix(i.Name, p) {
+				continue next
+			}
+		}
+		if hasAddr(i) {
+			out = append(out, i)
+		}
+	}
+	return out
 }
