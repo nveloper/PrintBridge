@@ -11,12 +11,15 @@
 #   sudo sh install.sh sbc --sbc-ip 10.8.0.1 --allow 10.8.0.0/24
 #
 # Run it again at any time to update; existing configuration is kept.
+# --reset starts over instead: the service is stopped, the old
+# configuration and state (certificate, scans) are moved aside to
+# *.old-DATE, and a fresh configuration is written from the options.
 # GITHUB_TOKEN, if set, is used for the download (private forks).
 set -eu
 
 REPO=${PRINTBRIDGE_REPO:-nveloper/PrintBridge}
 TAG=latest
-usage() { echo "usage: install.sh relay|sbc --sbc-ip IP [--interface IF] [sbc-setup options]" >&2; exit 2; }
+usage() { echo "usage: install.sh relay|sbc --sbc-ip IP [--interface IF] [--reset] [sbc-setup options]" >&2; exit 2; }
 ROLE=${1:-}
 [ $# -gt 0 ] && shift
 case $ROLE in
@@ -25,10 +28,11 @@ relay | sbc) ;;
 esac
 
 # Take our own options out; the rest stay in "$@" for sbc-setup.sh.
-SBC_IP= IFACE=
+SBC_IP= IFACE= RESET=
 n=$#
 while [ "$n" -gt 0 ]; do
 	case $1 in
+	--reset) RESET=1; shift; n=$((n - 1)) ;;
 	--sbc-ip | --interface)
 		[ "$n" -ge 2 ] || usage
 		if [ "$1" = --sbc-ip ]; then SBC_IP=$2; else IFACE=$2; fi
@@ -86,6 +90,14 @@ install -m755 "$SRC/printbridge" /usr/local/bin/printbridge
 rm -rf /usr/share/printbridge && mkdir -p /usr/share/printbridge
 cp -r "$SRC/deploy" "$SRC/README.md" /usr/share/printbridge/
 install -m644 "$SRC/deploy/printbridge.service" /etc/systemd/system/printbridge.service
+
+if [ -n "$RESET" ]; then
+	systemctl stop printbridge 2>/dev/null || true
+	stamp=$(date +%Y%m%d-%H%M%S)
+	for d in /etc/printbridge /var/lib/printbridge /var/lib/private/printbridge; do
+		[ -e "$d" ] && mv "$d" "$d.old-$stamp" && echo "Moved $d to $d.old-$stamp"
+	done
+fi
 
 NEWCONF=
 if [ ! -f /etc/printbridge/config.toml ]; then

@@ -96,6 +96,21 @@ sudo systemctl start printbridge
 설치 때와 같은 `sudo sh install.sh sbc` 또는 `sudo sh install.sh relay`를 다시 실행합니다.
 설정은 그대로 두고 프로그램만 바꾼 뒤 재시작합니다. (`sbc`는 프린터 큐 설정도 다시 확인합니다.)
 
+### 처음부터 다시 설치
+
+설정을 지우고 새로 만들려면 `--reset`을 붙입니다. 예를 들어 릴레이는:
+
+```sh
+curl -fsSL https://github.com/nveloper/PrintBridge/releases/download/latest/install.sh -o install.sh
+sudo sh install.sh relay --reset --sbc-ip 10.8.0.1 --interface eth0
+printbridge -config /etc/printbridge/config.toml -probe
+sudo systemctl start printbridge
+```
+
+서비스를 멈추고 기존 설정(`/etc/printbridge`)과 상태(인증서, 스캔 파일; `/var/lib/printbridge`)를
+`*.old-<날짜>`로 옮긴 뒤 옵션 값으로 새 설정을 만듭니다. 옛 것이 필요 없으면 그 폴더를 지우면 됩니다.
+인증서가 새로 만들어지므로 브라우저 경고가 다시 한 번 뜹니다.
+
 ## 사용
 
 ### 인쇄
