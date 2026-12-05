@@ -52,6 +52,10 @@ type Upstream struct {
 	// Advertise controls the mDNS announcements; set it to false on
 	// the print server itself, where CUPS already announces.
 	Advertise *bool `toml:"advertise"`
+	// Names gives queues the name they are advertised under here,
+	// independent of their name on the print server. Keys are queue
+	// names ("EPSON_L3206") or paths ("printers/EPSON_L3206").
+	Names map[string]string `toml:"names"`
 
 	scan *url.URL
 
@@ -125,6 +129,19 @@ func (u *Upstream) init() error {
 		}
 		u.scan.Path = ""
 	}
+	names := make(map[string]string, len(u.Names))
+	for q, n := range u.Names {
+		n = strings.TrimSpace(n)
+		if n == "" || len(n) > 63 {
+			return fmt.Errorf("upstream %q: name for %q must be 1-63 bytes", u.URL, q)
+		}
+		q = strings.Trim(q, "/")
+		if !strings.Contains(q, "/") {
+			q = "printers/" + q
+		}
+		names["/"+q] = n
+	}
+	u.Names = names
 	for i, p := range u.Printers {
 		u.Printers[i] = "/" + strings.Trim(p, "/")
 	}

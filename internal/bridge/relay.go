@@ -41,7 +41,7 @@ var themeCSS []byte
 // CUPS path starts with a dot, so it cannot shadow anything upstream.
 const themePrefix = "/.printbridge/"
 
-//go:embed theme/fonts
+//go:embed theme/fonts theme/icons
 var themeFiles embed.FS
 
 var themeHandler = func() http.Handler {
@@ -56,7 +56,12 @@ var themeHandler = func() http.Handler {
 // linking to the CUPS project site.
 var brandRe = regexp.MustCompile(`(?is)(class="cups-header">\s*<ul>\s*<li>)\s*<a\b[^>]*>[^<]*</a>`)
 
-const brandLink = `<a href="/">PrintBridge</a>`
+const brandLink = `<a href="/"><span class="pb-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V4.5A1.5 1.5 0 0 1 8.5 3h7A1.5 1.5 0 0 1 17 4.5V9"/><path d="M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/><path d="M10 17.5h4"/><path d="M17.5 12h.01"/></svg></span>PrintBridge</a>`
+
+// CUPS pages name its own icon; the themed pages use ours.
+var iconLinkRe = regexp.MustCompile(`(?i)<link\s+rel="?shortcut icon"?[^>]*>`)
+
+const iconLink = `<link rel="icon" href="/.printbridge/icons/favicon.svg" type="image/svg+xml">`
 
 // With a scan service configured, its page joins the navigation bar.
 var navEndRe = regexp.MustCompile(`(?is)(class="cups-header">.*?)(</ul>)`)
@@ -288,6 +293,7 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		page = r.rewriteHTML(page, host)
 		if r.Theme {
 			page = brandRe.ReplaceAll(page, []byte("${1}"+brandLink))
+			page = iconLinkRe.ReplaceAll(page, []byte(iconLink))
 		}
 		if r.scan != nil {
 			page = navEndRe.ReplaceAll(page, []byte("${1}"+scanLink+"${2}"))

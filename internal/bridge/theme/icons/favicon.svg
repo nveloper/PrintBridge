@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    .tile { fill: #dfd8fe; }
+    .ink { stroke: #1f1640; }
+    @media (prefers-color-scheme: dark) {
+      .tile { fill: #342d4b; }
+      .ink { stroke: #e4dcff; }
+    }
+  </style>
+  <rect class="tile" width="32" height="32" rx="8"/>
+  <g class="ink" transform="translate(4 4)" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 9V4.5A1.5 1.5 0 0 1 8.5 3h7A1.5 1.5 0 0 1 17 4.5V9"/>
+    <path d="M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/>
+    <rect x="7" y="14" width="10" height="7" rx="1"/>
+    <path d="M10 17.5h4"/>
+    <path d="M17.5 12h.01"/>
+  </g>
+</svg>

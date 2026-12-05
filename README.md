@@ -118,6 +118,15 @@ sudo systemctl start printbridge
 애플 기기에서 공유 → 프린트를 누르면 프린터가 보입니다. 위치(Location)는 CUPS에 적은 값이 표시되며,
 관리 화면의 프린터 → Administration → Modify Printer에서 바꿀 수 있습니다.
 
+릴레이가 광고하는 프린터 이름은 CUPS의 이름을 따르지만, 릴레이 설정의 `names`로 그 망에서만 쓸 별칭을
+따로 정할 수 있습니다. SBC 쪽 이름은 바뀌지 않습니다.
+
+```toml
+[[upstream]]
+url = "ipps://10.8.0.1:631"
+names = { "EPSON_L3206" = "거실 프린터 (원격)" }
+```
+
 ### 관제 화면
 
 SBC와 릴레이 모두 같은 8631 포트로 엽니다. 둘 다 같은 화면(테마 + Scan 메뉴)이고,
@@ -180,6 +189,7 @@ CUPS 관리 화면의 Server Settings에서 Change Settings를 누르면 CUPS가
 | `[[upstream]]` `url` | 중계할 CUPS 서버 (`ipps://<SBC 주소>:631`) |
 | `[[upstream]]` `listen` | 이 장비에서 열 포트 (기본 `:631`) |
 | `[[upstream]]` `printers` | 광고할 큐. 생략하면 CUPS에서 공유된 큐를 자동으로 찾음 |
+| `[[upstream]]` `names` | 이 망에 광고할 이름(별칭). 큐 이름별로 지정, SBC의 CUPS 이름과 별개. 예: `names = { "EPSON_L3206" = "거실 프린터 (원격)" }` |
 | `[[upstream]]` `scan_url` | 스캔 서비스 주소. 지정하면 Scan 메뉴가 생김 |
 | `[[upstream]]` `advertise` | `false`면 광고하지 않음 (SBC에서는 CUPS가 이미 광고하므로 `false`) |
 

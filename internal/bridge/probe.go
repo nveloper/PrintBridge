@@ -16,7 +16,7 @@ import (
 // Info is what we need to know about an upstream printer in order to
 // advertise it as an AirPrint printer.
 type Info struct {
-	Name      string // printer-info, else printer-name
+	Name      string // configured name, else printer-info, else printer-name
 	MakeModel string
 	Location  string
 	UUID      string
@@ -132,6 +132,9 @@ func (u *Upstream) Probe(ctx context.Context, hc *http.Client, path string) (*In
 				info.Copies = true
 			}
 		}
+	}
+	if n := u.Names[path]; n != "" {
+		info.Name = n // the name advertised here, set in the config
 	}
 	return info, nil
 }

@@ -369,7 +369,7 @@ func TestTheme(t *testing.T) {
 		}
 		b, _ = io.ReadAll(resp.Body)
 		resp.Body.Close()
-		branded := strings.Contains(string(b), `<li><a href="/">PrintBridge</a></li>`) && !strings.Contains(string(b), "OpenPrinting")
+		branded := strings.Contains(string(b), `<li>`+brandLink+`</li>`) && !strings.Contains(string(b), "OpenPrinting")
 		if branded != themed {
 			t.Errorf("theme=%v: rebranded = %v: %s", themed, branded, b)
 		}
@@ -512,5 +512,44 @@ func TestLanInterfaces(t *testing.T) {
 	}
 	if strings.Join(names, ",") != "ens18,vmbr0" {
 		t.Errorf("got %v, want [ens18 vmbr0]", names)
+	}
+}
+
+func TestAdvertisedName(t *testing.T) {
+	_, up, _ := setup(t, true)
+	hc := NewUpstreamClient()
+	info, err := up.Probe(context.Background(), hc, "/printers/Test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := info.Name
+	for _, key := range []string{"Test", "printers/Test", "/printers/Test/"} {
+		u := &Upstream{URL: up.URL, Names: map[string]string{key: " 원격 프린터 "}}
+		if err := u.init(); err != nil {
+			t.Fatal(err)
+		}
+		info, err := u.Probe(context.Background(), hc, "/printers/Test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Name != "원격 프린터" || info.MakeModel == "" {
+			t.Errorf("key %q: name %q (was %q)", key, info.Name, orig)
+		}
+	}
+	bad := &Upstream{URL: up.URL, Names: map[string]string{"Test": " "}}
+	if bad.init() == nil {
+		t.Error("blank name accepted")
+	}
+}
+
+func TestFavicon(t *testing.T) {
+	page := []byte(`<head><LINK REL="SHORTCUT ICON" HREF="/apple-touch-icon.png" TYPE="image/png"></head>`)
+	if got := string(iconLinkRe.ReplaceAll(page, []byte(iconLink))); got != "<head>"+iconLink+"</head>" {
+		t.Errorf("icon link: %s", got)
+	}
+	rec := httptest.NewRecorder()
+	themeHandler.ServeHTTP(rec, httptest.NewRequest("GET", themePrefix+"icons/favicon.svg", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Header().Get("Content-Type"), "svg") {
+		t.Errorf("favicon: %d %s", rec.Code, rec.Header().Get("Content-Type"))
 	}
 }
