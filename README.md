@@ -135,8 +135,8 @@ scanimage -L        # 스캐너가 보이는지 확인. 여기서 안 보이면 
 ```
 
 스캐너 드라이버(SANE 백엔드)도 프린터 드라이버처럼 SBC 쪽 몫이다. `scanimage -L`에 아무것도 안 나오면
-해당 모델을 지원하는 백엔드(예: Epson의 `epsonscan2`)를 설치해야 한다. systemd로 띄울 때는 서비스가
-`scanner` 그룹 권한을 갖는다(유닛 파일에 포함).
+해당 모델을 지원하는 백엔드(예: Epson의 `epsonscan2`)를 설치해야 한다. systemd로 띄울 때는 스캐너 접근용
+드롭인(`deploy/printbridge-scan.conf`)을 SBC에만 설치한다.
 
 제약:
 
