@@ -41,15 +41,16 @@ AirPrint 광고(mDNS)는 같은 망 안에서만 퍼지고 VPN을 넘지 못합�
 - SBC: Debian/Ubuntu 계열(Armbian, Ubuntu for Odroid 등), 프린터 USB 연결
 - 릴레이: 망 B의 Debian/Ubuntu 장비. PVE의 LXC나 VM, 라즈베리파이 등 무엇이든 되며,
   **망 B LAN에 브리지된** 네트워크 인터페이스가 있어야 함 (NAT 뒤에서는 AirPrint 광고가 망 B에 닿지 않음)
-- VPN: 릴레이에서 SBC의 VPN 주소로 631, 8632 포트에 닿을 것
+- VPN: 릴레이에서 SBC로 631, 8632 포트에 닿을 것. 클라이언트형 VPN(WireGuard 등)이면 SBC의 VPN 주소로,
+  공유기끼리 잇는 사이트 간 VPN이면 SBC의 망 A 내부망 주소로 닿습니다.
 
 설치 스크립트에 환경에 맞는 값을 옵션으로 넘기면 설정 파일에 그대로 들어갑니다.
 아래 명령의 값은 예시이니 자기 환경의 값으로 바꿔 실행하세요.
 
 | 옵션 | 의미 | 예 |
 |---|---|---|
-| `--sbc-ip` | SBC의 VPN 주소 (SBC에서 `ip -br a`로 확인) | `10.8.0.1` |
-| `--allow` | VPN 대역 (CIDR, SBC만) | `10.8.0.0/24` |
+| `--sbc-ip` | 릴레이가 SBC에 접속할 주소. VPN 주소 또는 (사이트 간 VPN이면) 내부망 주소. 릴레이에서 `ping`이 되는 주소 | `10.8.0.1`, `192.168.0.20` |
+| `--allow` | SBC가 받아 줄 릴레이 쪽 대역 (CIDR, SBC만). 릴레이의 VPN 대역 또는 (사이트 간 VPN이면) 망 B 대역 | `10.8.0.0/24`, `192.168.1.0/24` |
 | `--interface` | 릴레이의 망 B 쪽 인터페이스 이름 (릴레이에서 `ip -br a`로 확인, 릴레이만) | `eth0` |
 
 ## 설치
@@ -66,7 +67,7 @@ scanimage -L
 ```
 
 `install.sh sbc`가 하는 일: CUPS·드라이버·SANE 설치, USB 프린터 탐지, 드라이버 선택, 공유 큐 생성,
-프린터 공유 켜기, VPN 대역 허용, 로그인 없이 쓰도록 CUPS 설정, printbridge 서비스 등록.
+프린터 공유 켜기, 릴레이 쪽 대역 허용, 로그인 없이 쓰도록 CUPS 설정, printbridge 서비스 등록.
 
 ### 2. 릴레이 (PVE LXC/VM 등)
 
@@ -157,9 +158,9 @@ CUPS 관리 화면의 Server Settings에서 Change Settings를 누르면 CUPS가
 | `tls` | 같은 포트에서 `ipps://`, `https://` 제공 (기본 `true`) |
 | `theme` | 관제 화면 테마 (기본 `true`) |
 | `state_dir` | 인증서·스캔 파일 위치 (기본 `/var/lib/printbridge`) |
-| `[scan]` `listen` | 스캔 서비스 주소. 인증이 없으므로 VPN 주소나 루프백에만 |
+| `[scan]` `listen` | 스캔 서비스 주소. 인증이 없으므로 릴레이가 접속하는 주소나 루프백에만 |
 | `[scan]` `dir` | 스캔 파일 보관 위치 (기본 `<state_dir>/scans`) |
-| `[[upstream]]` `url` | 중계할 CUPS 서버 (`ipps://<SBC VPN 주소>:631`) |
+| `[[upstream]]` `url` | 중계할 CUPS 서버 (`ipps://<SBC 주소>:631`) |
 | `[[upstream]]` `listen` | 이 장비에서 열 포트 (기본 `:631`) |
 | `[[upstream]]` `printers` | 광고할 큐. 생략하면 CUPS에서 공유된 큐를 자동으로 찾음 |
 | `[[upstream]]` `scan_url` | 스캔 서비스 주소. 지정하면 Scan 메뉴가 생김 |
@@ -204,7 +205,7 @@ sudo printbridge cups-access -allow @LOCAL,10.8.0.0/24 open && sudo systemctl re
 
 ## 한계
 
-- 망 B의 모든 요청은 CUPS에게 릴레이의 VPN 주소 하나로 보입니다.
+- 망 B의 모든 요청은 CUPS에게 릴레이의 주소 하나로 보입니다.
 - 릴레이에서 SBC 구간은 TLS 인증서를 검증하지 않습니다. VPN 위에서 쓰는 것을 전제로 합니다.
 - 스캔은 한 번에 한 장, 파일 하나입니다. 관제 화면에 닿는 사람은 모든 스캔 파일을 보고 지울 수 있습니다.
 - VPN에 직접 접속한 기기(외부의 아이폰 등)에서는 AirPrint 자동 탐색이 되지 않습니다.
