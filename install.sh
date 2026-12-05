@@ -11,7 +11,8 @@
 # For "sbc", other options go to deploy/sbc-setup.sh, e.g.
 #   sudo sh install.sh sbc --sbc-ip 10.8.0.1 --allow 10.8.0.0/24
 #
-# Run it again at any time to update; existing configuration is kept.
+# Run it again at any time to update; existing configuration is kept,
+# and on the SBC so is the printer setup unless options are given.
 # --reset starts over instead: the service is stopped, the old
 # configuration and state (certificate, scans) are moved aside to
 # *.old-DATE, and a fresh configuration is written from the options.
@@ -147,7 +148,15 @@ fi
 if [ "$ROLE" = sbc ]; then
 	apt-get install -y -qq cups cups-filters avahi-daemon printer-driver-escpr sane-utils
 	install -Dm644 "$SRC/deploy/printbridge-scan.conf" /etc/systemd/system/printbridge.service.d/scan.conf
-	sh "$SRC/deploy/sbc-setup.sh" "$@" || echo "Printer setup did not finish; rerun: sh /usr/share/printbridge/deploy/sbc-setup.sh" >&2
+	# On an update the printer setup is left alone: rerunning it would
+	# add a queue next to one made by hand, and reset the allowed
+	# networks and the administration lock. Options (or --reset) ask
+	# for it explicitly.
+	if [ -n "$NEWCONF" ] || [ $# -gt 0 ]; then
+		sh "$SRC/deploy/sbc-setup.sh" "$@" || echo "Printer setup did not finish; rerun: sh /usr/share/printbridge/deploy/sbc-setup.sh" >&2
+	else
+		echo "Printer setup kept as it is (queues, allowed networks, lock). To redo it: sudo sh /usr/share/printbridge/deploy/sbc-setup.sh --allow <VPN network>"
+	fi
 fi
 
 systemctl daemon-reload

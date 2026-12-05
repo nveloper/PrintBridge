@@ -94,7 +94,9 @@ sudo systemctl start printbridge
 ### 업데이트
 
 설치 때와 같은 `sudo sh install.sh sbc` 또는 `sudo sh install.sh relay`를 다시 실행합니다.
-설정은 그대로 두고 프로그램만 바꾼 뒤 재시작합니다. (`sbc`는 프린터 큐 설정도 다시 확인합니다.)
+설정은 그대로 두고 프로그램만 바꾼 뒤 재시작합니다. `sbc`도 옵션 없이 실행하면 프린터 큐, 허용 대역, 관리 잠금을
+건드리지 않습니다. 프린터 설정까지 다시 하려면 `--allow` 같은 옵션을 함께 주거나
+`sudo sh /usr/share/printbridge/deploy/sbc-setup.sh --allow <VPN 대역>`을 실행합니다.
 
 ### 처음부터 다시 설치
 
