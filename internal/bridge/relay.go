@@ -161,6 +161,9 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	case apiName:
 		r.serveName(w, req)
 		return
+	case apiMaintenance:
+		r.serveMaintenance(w, req)
+		return
 	case accessPath + ".js":
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "max-age=300")

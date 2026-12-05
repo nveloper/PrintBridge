@@ -806,3 +806,49 @@ func TestHiddenQueueNames(t *testing.T) {
 		t.Errorf("query: %v", q)
 	}
 }
+
+func TestMaintenance(t *testing.T) {
+	fp, _, rs := setup(t, false) // the print server's own pages
+	post := func(url, action string) int {
+		req, _ := http.NewRequest("POST", url+apiMaintenance, strings.NewReader(`{"queue":"/printers/Test","action":"`+action+`"}`))
+		req.Header.Set("X-PrintBridge", "1")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if st := getStatus(t, rs.URL); !st.Printers[0].Maintenance {
+		t.Error("maintenance not offered for an Epson printer")
+	}
+	if code := post(rs.URL, "nozzle-check"); code != 200 || !bytes.Equal(fp.gotDoc, epsonCommand("NC")) {
+		t.Fatalf("nozzle check: %d, sent %q", code, fp.gotDoc)
+	}
+	if !bytes.Contains(fp.gotDoc, []byte("REMOTE1NC\x02\x00\x00\x00\x1b\x00\x00\x00\x1b\x00")) {
+		t.Errorf("command bytes: %q", fp.gotDoc)
+	}
+	if code := post(rs.URL, "head-clean"); code != 200 || !bytes.Contains(fp.gotDoc, []byte("REMOTE1CH\x02\x00")) {
+		t.Errorf("head clean: %d", code)
+	}
+	if code := post(rs.URL, "power-clean"); code != 400 {
+		t.Errorf("unknown action: %d", code)
+	}
+	fp.conf = "Require user @SYSTEM"
+	fp.gotDoc = nil
+	if code := post(rs.URL, "head-clean"); code != 401 || len(fp.gotDoc) != 0 {
+		t.Errorf("locked: %d, sent %q", code, fp.gotDoc)
+	}
+
+	_, up, _ := setup(t, false)
+	relay := NewRelay(up, 631, false, NewUpstreamClient())
+	relay.Advertises = true
+	rr := httptest.NewServer(relay)
+	defer rr.Close()
+	if code := post(rr.URL, "nozzle-check"); code != 403 {
+		t.Errorf("from a relay: %d", code)
+	}
+	if st := getStatus(t, rr.URL); st.Printers[0].Maintenance {
+		t.Error("maintenance offered on a relay")
+	}
+}

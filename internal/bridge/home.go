@@ -70,6 +70,9 @@ type printerStatus struct {
 	Message  string `json:"message"`
 	Jobs     int    `json:"jobs"`
 	AirPrint bool   `json:"airprint"`
+	// Maintenance: head cleaning and nozzle check can be sent from here
+	// (Epson printers, on the print server).
+	Maintenance bool `json:"maintenance"`
 }
 
 type homeStatus struct {
@@ -110,6 +113,7 @@ func (r *Relay) serveStatus(w http.ResponseWriter, req *http.Request) {
 			Queue: r.up.LocalPath(q), Name: info.Name, CupsName: info.CupsName, Alias: r.up.Alias(q),
 			Model: info.MakeModel, Location: info.Location, State: state, Message: info.Message,
 			Jobs: info.Jobs, AirPrint: info.AirPrintReady(),
+			Maintenance: !r.Advertises && isEpson(info.MakeModel),
 		})
 	}
 	w.Header().Set("Content-Type", "application/json")

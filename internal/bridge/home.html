@@ -43,6 +43,12 @@
 .pb-tiles a b { font-size: 16px; font-weight: 500; }
 .pb-tiles a span { color: var(--on-surface-variant); font-size: 13px; font-weight: 400; word-break: keep-all; }
 .pb-tiles a:hover, .pb-links a:hover { box-shadow: inset 0 0 0 99px var(--state-hover); }
+.pb-maint { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--outline-variant); }
+.pb-maint b { font-size: 13px; font-weight: 500; color: var(--on-surface-variant); }
+.pb-maint .row { display: flex; flex-wrap: wrap; gap: 8px; }
+.pb-maint button { margin: 0; }
+.pb-maint .msg { margin: 0; font-size: 12px; color: var(--on-surface-variant); word-break: keep-all; }
+.pb-maint .msg.error { color: var(--error); }
 .pb-empty { padding: 24px 0; color: var(--on-surface-variant); }
 h2.pb-h { margin: 36px 0 12px; }
 button:disabled { opacity: .45; cursor: default; pointer-events: none; }
@@ -157,6 +163,36 @@ button:disabled { opacity: .45; cursor: default; pointer-events: none; }
     var manage = el('a', null, 'Manage in CUPS'); manage.href = p.queue; links.appendChild(manage);
     var jobs = el('a', null, 'Jobs'); jobs.href = p.queue + '?which_jobs=all'; links.appendChild(jobs);
     c.appendChild(links);
+
+    if (p.maintenance) {
+      var mt = el('div', 'pb-maint');
+      mt.appendChild(el('b', null, 'Print head'));
+      var mrow = el('div', 'row');
+      var mmsg = el('p', 'msg', 'Print the nozzle check first: if lines are missing in the pattern, clean the head.');
+      mmsg.setAttribute('role', 'status');
+      [['nozzle-check', 'Nozzle check', null],
+       ['head-clean', 'Head cleaning', 'Clean the print head now?\n\nThis uses some ink and takes about a minute; the printer must be on and idle. Print a nozzle check afterwards to see the result.']
+      ].forEach(function (a) {
+        var b = el('button', null, a[1]); b.type = 'button';
+        b.onclick = function () {
+          if (a[2] && !confirm(a[2])) return;
+          var all = mrow.querySelectorAll('button');
+          all.forEach(function (x) { x.disabled = true; });
+          mmsg.className = 'msg'; mmsg.textContent = 'Sending…';
+          fetch('/.printbridge/api/maintenance', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PrintBridge': '1' },
+            body: JSON.stringify({ queue: p.queue, action: a[0] })
+          }).then(function (r) {
+            if (r.ok) { mmsg.textContent = a[0] === 'head-clean' ? 'Head cleaning queued. Wait until the printer is quiet, then print a nozzle check.' : 'Nozzle check queued: a test pattern will print.'; return; }
+            return r.text().then(function (t) { throw new Error(r.status === 401 ? 'The administration lock is on: log in with an administrator account.' : t.trim()); });
+          }).catch(function (e) { mmsg.className = 'msg error'; mmsg.textContent = 'Not sent: ' + e.message; })
+            .then(function () { setTimeout(function () { all.forEach(function (x) { x.disabled = false; }); }, 3000); });
+        };
+        mrow.appendChild(b);
+      });
+      mt.appendChild(mrow); mt.appendChild(mmsg);
+      c.appendChild(mt);
+    }
     return c;
   }
 
