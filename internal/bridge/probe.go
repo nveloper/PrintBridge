@@ -19,6 +19,7 @@ import (
 type Info struct {
 	Name      string // alias on this network, else CupsName
 	CupsName  string // printer-info, else printer-name
+	Alias     string // name set for this network, if any
 	State     int    // printer-state: 3 idle, 4 processing, 5 stopped
 	Message   string // printer-state-message
 	Jobs      int    // queued-job-count
@@ -143,7 +144,7 @@ func (u *Upstream) Probe(ctx context.Context, hc *http.Client, path string) (*In
 	}
 	info.CupsName = info.Name
 	if n := u.Alias(path); n != "" {
-		info.Name = n // the name advertised here
+		info.Name, info.Alias = n, n // the name advertised here
 	}
 	return info, nil
 }
@@ -217,7 +218,7 @@ func TXT(i *Info, path string, tlsOK bool, adminHost string) []string {
 		"qtotal":   "1",
 		"priority": "0",
 		"rp":       rp,
-		"ty":       i.MakeModel,
+		"ty":       first([]string{i.Alias}, i.MakeModel), // iOS shows this as the printer once chosen
 		"product":  "(" + i.MakeModel + ")",
 		"note":     i.Location,
 		"adminurl": scheme + "://" + adminHost + path,

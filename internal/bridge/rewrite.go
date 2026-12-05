@@ -67,7 +67,8 @@ func (u *Upstream) aliasFor(m *goipp.Message) string {
 }
 
 // renamePrinter shows the configured name where clients read a
-// printer's name from (the print dialog's Name is printer-info).
+// printer's name from: printer-info is its Name, and iOS's print
+// options show printer-make-and-model as the chosen printer.
 func renamePrinter(m *goipp.Message, name string) {
 	groups := m.AttrGroups()
 	for _, g := range groups {
@@ -76,7 +77,7 @@ func renamePrinter(m *goipp.Message, name string) {
 		}
 		for i := range g.Attrs {
 			switch g.Attrs[i].Name {
-			case "printer-info":
+			case "printer-info", "printer-make-and-model":
 				g.Attrs[i].Values = goipp.Values{{T: goipp.TagText, V: goipp.String(name)}}
 			case "printer-dns-sd-name":
 				g.Attrs[i].Values = goipp.Values{{T: goipp.TagName, V: goipp.String(name)}}

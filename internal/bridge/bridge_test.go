@@ -548,6 +548,10 @@ func TestAdvertisedName(t *testing.T) {
 		if info.Name != "원격 프린터" || info.MakeModel == "" {
 			t.Errorf("key %q: name %q (was %q)", key, info.Name, orig)
 		}
+		txt := strings.Join(TXT(info, "/printers/Test", true, "relay.local:631"), "|") + "|"
+		if !strings.Contains(txt, "|ty=원격 프린터|") || !strings.Contains(txt, "product=(Epson L3200 Series)") {
+			t.Errorf("TXT: %s", txt)
+		}
 	}
 	bad := &Upstream{URL: up.URL, Names: map[string]string{"Test": " "}}
 	if bad.init() == nil {
@@ -576,7 +580,7 @@ func TestAliasInIPPResponse(t *testing.T) {
 	for _, a := range rm.Printer {
 		got[a.Name] = a.Values[0].V.String()
 	}
-	if got["printer-info"] != "거실 프린터" || got["printer-make-and-model"] != "Epson L3200 Series" {
+	if got["printer-info"] != "거실 프린터" || got["printer-make-and-model"] != "거실 프린터" {
 		t.Errorf("attributes: %v", got)
 	}
 	// Other queues keep their own name.
