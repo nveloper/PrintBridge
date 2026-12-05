@@ -61,7 +61,7 @@ const brandLink = `<a href="/"><span class="pb-mark"><svg viewBox="0 0 24 24" fi
 // CUPS pages name its own icon; the themed pages use ours.
 var iconLinkRe = regexp.MustCompile(`(?i)<link\s+rel="?shortcut icon"?[^>]*>`)
 
-const iconLink = `<link rel="icon" href="/.printbridge/icons/favicon.svg" type="image/svg+xml">`
+const iconLink = `<link rel="icon" href="/.printbridge/icons/favicon.svg" type="image/svg+xml"><link rel="icon" href="/.printbridge/icons/favicon-32.png" type="image/png" sizes="32x32"><link rel="apple-touch-icon" href="/.printbridge/icons/apple-touch-icon.png">`
 
 // With a scan service configured, its page joins the navigation bar.
 var navEndRe = regexp.MustCompile(`(?is)(class="cups-header">.*?)(</ul>)`)
@@ -164,6 +164,14 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(accessJS))
 		return
 	}
+	// Browsers and iOS ask for these at fixed paths, where CUPS has its own.
+	if r.Theme && (req.URL.Path == "/favicon.ico" || req.URL.Path == "/apple-touch-icon.png") {
+		icon := "icons/apple-touch-icon.png"
+		if req.URL.Path == "/favicon.ico" {
+			icon = "icons/favicon-32.png"
+		}
+		req.URL.Path = themePrefix + icon
+	}
 	if r.Theme && strings.HasPrefix(req.URL.Path, themePrefix) {
 		w.Header().Set("Cache-Control", "max-age=604800")
 		themeHandler.ServeHTTP(w, req)
@@ -177,6 +185,7 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 
 	body, length := io.Reader(req.Body), req.ContentLength
 	var op goipp.Op
+	var alias string
 	if isIPP {
 		// Attributes are decoded and re-encoded; the document that
 		// follows them is streamed through untouched.
@@ -187,6 +196,7 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		op = goipp.Op(msg.Code)
+		alias = r.up.aliasFor(&msg)
 		rewriteURIs(&msg, r.up.toUpstream)
 		head, err := msg.EncodeBytes()
 		if err != nil {
@@ -268,6 +278,9 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		rewriteURIs(&rmsg, func(s string) string { return r.up.toLocal(s, host, r.tlsOK) })
+		if alias != "" {
+			renamePrinter(&rmsg, alias)
+		}
 		rhead, err := rmsg.EncodeBytes()
 		if err != nil {
 			http.Error(w, "cannot re-encode upstream response", http.StatusBadGateway)

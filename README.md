@@ -119,7 +119,8 @@ sudo systemctl start printbridge
 관리 화면의 프린터 → Administration → Modify Printer에서 바꿀 수 있습니다.
 
 릴레이가 광고하는 프린터 이름은 CUPS의 이름을 따르지만, 릴레이 설정의 `names`로 그 망에서만 쓸 별칭을
-따로 정할 수 있습니다. SBC 쪽 이름은 바뀌지 않습니다.
+따로 정할 수 있습니다. 프린터 목록의 이름과 프린터 정보의 Name(IPP `printer-info`) 모두 별칭으로 보이며,
+SBC 쪽 이름은 바뀌지 않습니다.
 
 ```toml
 [[upstream]]

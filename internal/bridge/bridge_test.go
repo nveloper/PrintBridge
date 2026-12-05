@@ -553,3 +553,38 @@ func TestFavicon(t *testing.T) {
 		t.Errorf("favicon: %d %s", rec.Code, rec.Header().Get("Content-Type"))
 	}
 }
+
+func TestAliasInIPPResponse(t *testing.T) {
+	_, up, rs := setup(t, true)
+	up.Names = map[string]string{"/printers/Test": "거실 프린터"}
+	rm, _ := ippPost(t, rs.URL+"/printers/Test", "relay.local:631", goipp.OpGetPrinterAttributes,
+		"ipp://relay.local:631/printers/Test", nil, false)
+	got := map[string]string{}
+	for _, a := range rm.Printer {
+		got[a.Name] = a.Values[0].V.String()
+	}
+	if got["printer-info"] != "거실 프린터" || got["printer-make-and-model"] != "Epson L3200 Series" {
+		t.Errorf("attributes: %v", got)
+	}
+	// Other queues keep their own name.
+	up.Names = map[string]string{"/printers/Other": "x"}
+	rm, _ = ippPost(t, rs.URL+"/printers/Test", "relay.local:631", goipp.OpGetPrinterAttributes,
+		"ipp://relay.local:631/printers/Test", nil, false)
+	for _, a := range rm.Printer {
+		if a.Name == "printer-info" && a.Values[0].V.String() != "Test Printer" {
+			t.Errorf("unaliased queue renamed: %v", a.Values)
+		}
+	}
+}
+
+func TestFixedIconPaths(t *testing.T) {
+	r := NewRelay(&Upstream{}, 631, false, nil)
+	r.Theme = true
+	for _, p := range []string{"/apple-touch-icon.png", "/favicon.ico", themePrefix + "icons/favicon-32.png"} {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
+		if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/png" {
+			t.Errorf("%s: %d %s", p, rec.Code, rec.Header().Get("Content-Type"))
+		}
+	}
+}

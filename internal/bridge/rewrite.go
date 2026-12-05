@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"net/url"
+	"strings"
 
 	"github.com/OpenPrinting/goipp"
 )
@@ -50,6 +51,42 @@ func (u *Upstream) toLocal(s, clientHost string, tlsOK bool) string {
 	}
 	p.Host = clientHost
 	return p.String()
+}
+
+// aliasFor returns the configured name of the queue an IPP request is
+// addressed to, or "".
+func (u *Upstream) aliasFor(m *goipp.Message) string {
+	if len(u.Names) == 0 {
+		return ""
+	}
+	for _, a := range m.Operation {
+		if a.Name == "printer-uri" && len(a.Values) > 0 {
+			if p, err := url.Parse(a.Values[0].V.String()); err == nil {
+				return u.Names["/"+strings.Trim(p.Path, "/")]
+			}
+		}
+	}
+	return ""
+}
+
+// renamePrinter shows the configured name where clients read a
+// printer's name from (the print dialog's Name is printer-info).
+func renamePrinter(m *goipp.Message, name string) {
+	groups := m.AttrGroups()
+	for _, g := range groups {
+		if g.Tag != goipp.TagPrinterGroup {
+			continue
+		}
+		for i := range g.Attrs {
+			switch g.Attrs[i].Name {
+			case "printer-info":
+				g.Attrs[i].Values = goipp.Values{{T: goipp.TagText, V: goipp.String(name)}}
+			case "printer-dns-sd-name":
+				g.Attrs[i].Values = goipp.Values{{T: goipp.TagName, V: goipp.String(name)}}
+			}
+		}
+	}
+	m.Groups = groups
 }
 
 // rewriteURIs applies f to every uri-typed value in the message,
