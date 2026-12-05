@@ -15,7 +15,7 @@ AirPrint 프린터로 쓰게 해 주는** 중계 서버입니다. 프린터 관�
  ┌──────────────────────────────────┐             ┌──────────────────────────────────┐
  │ iPhone/Mac ──AirPrint──┐         │             │         ┌──AirPrint── iPhone/Mac │
  │                        ▼         │             │         ▼                        │
- │  오드로이드                       │             │  PVE LXC                         │
+ │  오드로이드                       │             │  릴레이 (PVE LXC/VM 등)          │
  │   CUPS + Avahi  (인쇄, 망 A 광고)  │◀── VPN ────▶│   printbridge relay              │
  │   printbridge   (스캔, 관제 화면)  │             │   (망 B 광고, 인쇄·관제·스캔 중계)  │
  │   │ USB                          │             │                                  │
@@ -24,14 +24,14 @@ AirPrint 프린터로 쓰게 해 주는** 중계 서버입니다. 프린터 관�
  └──────────────────────────────────┘             └──────────────────────────────────┘
 ```
 
-AirPrint 광고(mDNS)는 같은 망 안에서만 퍼지고 VPN을 넘지 못합니다. 그래서 망 B 안에 작은 LXC를 두고,
-그 LXC가 프린터를 **자기 주소로** 광고하면서 받은 요청을 VPN으로 SBC에 넘깁니다. 망 B의 기기는 VPN 설정
-없이 로컬 프린터처럼 씁니다. 연결은 항상 LXC가 SBC로 겁니다.
+AirPrint 광고(mDNS)는 같은 망 안에서만 퍼지고 VPN을 넘지 못합니다. 그래서 망 B 안에 작은 릴레이 장비를 두고,
+그 릴레이가 프린터를 **자기 주소로** 광고하면서 받은 요청을 VPN으로 SBC에 넘깁니다. 망 B의 기기는 VPN 설정
+없이 로컬 프린터처럼 씁니다. 연결은 항상 릴레이가 SBC로 겁니다.
 
 | 장비 | 하는 일 |
 |---|---|
 | SBC | CUPS가 USB 출력, 드라이버, Apple 기기용 변환, 망 A 광고를 담당. printbridge는 스캔 서비스와 망 A용 관제 화면을 띄움 |
-| LXC | printbridge가 SBC의 CUPS를 1:1로 비춤. 공유 프린터를 찾아 망 B에 광고하고 인쇄·관리 화면·스캔을 중계 |
+| 릴레이 | printbridge가 SBC의 CUPS를 1:1로 비춤. 공유 프린터를 찾아 망 B에 광고하고 인쇄·관리 화면·스캔을 중계 |
 
 프린터·스캐너 드라이버는 SBC에만 설치합니다. printbridge는 IPP만 다루므로 다른 프린터도 CUPS에서 공유만 하면
 그대로 중계됩니다.
@@ -39,8 +39,9 @@ AirPrint 광고(mDNS)는 같은 망 안에서만 퍼지고 VPN을 넘지 못합�
 ## 준비
 
 - SBC: Debian/Ubuntu 계열(Armbian, Ubuntu for Odroid 등), 프린터 USB 연결
-- PVE LXC: Debian/Ubuntu, **망 B LAN에 브리지된** 네트워크 인터페이스
-- VPN: LXC에서 SBC의 VPN 주소로 631, 8632 포트에 닿을 것
+- 릴레이: 망 B의 Debian/Ubuntu 장비. PVE의 LXC나 VM, 라즈베리파이 등 무엇이든 되며,
+  **망 B LAN에 브리지된** 네트워크 인터페이스가 있어야 함 (NAT 뒤에서는 AirPrint 광고가 망 B에 닿지 않음)
+- VPN: 릴레이에서 SBC의 VPN 주소로 631, 8632 포트에 닿을 것
 
 설치 스크립트에 환경에 맞는 값을 옵션으로 넘기면 설정 파일에 그대로 들어갑니다.
 아래 명령의 값은 예시이니 자기 환경의 값으로 바꿔 실행하세요.
@@ -49,7 +50,7 @@ AirPrint 광고(mDNS)는 같은 망 안에서만 퍼지고 VPN을 넘지 못합�
 |---|---|---|
 | `--sbc-ip` | SBC의 VPN 주소 (SBC에서 `ip -br a`로 확인) | `10.8.0.1` |
 | `--allow` | VPN 대역 (CIDR, SBC만) | `10.8.0.0/24` |
-| `--interface` | LXC의 망 B 쪽 인터페이스 이름 (LXC에서 `ip -br a`로 확인, 릴레이만) | `eth0` |
+| `--interface` | 릴레이의 망 B 쪽 인터페이스 이름 (릴레이에서 `ip -br a`로 확인, 릴레이만) | `eth0` |
 
 ## 설치
 
@@ -67,7 +68,7 @@ scanimage -L
 `install.sh sbc`가 하는 일: CUPS·드라이버·SANE 설치, USB 프린터 탐지, 드라이버 선택, 공유 큐 생성,
 프린터 공유 켜기, VPN 대역 허용, 로그인 없이 쓰도록 CUPS 설정, printbridge 서비스 등록.
 
-### 2. PVE LXC
+### 2. 릴레이 (PVE LXC/VM 등)
 
 ```sh
 curl -fsSL https://github.com/nveloper/PrintBridge/releases/download/latest/install.sh -o install.sh
@@ -79,11 +80,11 @@ sudo systemctl start printbridge
 ### 3. 확인
 
 - SBC에서 테스트 페이지가 인쇄되고, `scanimage -L`에 스캐너가 나오는지
-- LXC의 `-probe` 출력에 프린터 이름과 `pdl=application/pdf,image/urf`가 나오는지
+- 릴레이의 `-probe` 출력에 프린터 이름과 `pdl=application/pdf,image/urf`가 나오는지
 - 망 B의 아이폰에서 인쇄 메뉴를 열면 프린터가 보이는지
 - 관제 화면이 열리는지
   - 망 A: `https://<SBC 이름>.local:8631/`
-  - 망 B: `https://<LXC 이름>.local/`
+  - 망 B: `https://<릴레이 이름>.local/`
   - 자체 서명 인증서라 처음 한 번 브라우저 경고가 뜹니다.
 
 문제가 있으면 해당 장비에서 `journalctl -u printbridge -n 50`을 확인합니다.
@@ -186,18 +187,18 @@ sudo printbridge cups-access -allow @LOCAL,10.8.0.0/24 open && sudo systemctl re
 ## 동작 방식
 
 - **주소 재작성**: 경로는 그대로 두고 호스트만 바꿉니다
-  (`ipp://<LXC>:631/printers/X` ↔ `ipp://<SBC>:631/printers/X`).
+  (`ipp://<릴레이>:631/printers/X` ↔ `ipp://<SBC>:631/printers/X`).
   IPP 메시지 안의 URI, HTTP 리다이렉트, HTML 링크에 적용하며 인쇄 데이터는 그대로 흘려보냅니다.
 - **광고 유지**: 30초마다 CUPS의 공유 큐와 속성을 확인해 광고를 맞춥니다. VPN이 끊겨 3번 연속 실패하면
   광고를 내리고, 복구되면 다시 올립니다.
 - **테마**: CUPS 페이지가 불러오는 `/cups.css`만 내장 스타일로 바꾸고, 메뉴에 PrintBridge 이름과 Scan을
   추가합니다. 글꼴(Google Sans Flex, Noto Sans KR)은 프로그램에 내장되어 인터넷 없이 동작합니다.
-- **스캔**: SBC에서 SANE의 `scanimage`를 실행하고, LXC는 `/scan/`을 SBC로 넘깁니다.
+- **스캔**: SBC에서 SANE의 `scanimage`를 실행하고, 릴레이는 `/scan/`을 SBC로 넘깁니다.
 
 ## 한계
 
-- 망 B의 모든 요청은 CUPS에게 LXC의 VPN 주소 하나로 보입니다.
-- LXC에서 SBC 구간은 TLS 인증서를 검증하지 않습니다. VPN 위에서 쓰는 것을 전제로 합니다.
+- 망 B의 모든 요청은 CUPS에게 릴레이의 VPN 주소 하나로 보입니다.
+- 릴레이에서 SBC 구간은 TLS 인증서를 검증하지 않습니다. VPN 위에서 쓰는 것을 전제로 합니다.
 - 스캔은 한 번에 한 장, 파일 하나입니다. 관제 화면에 닿는 사람은 모든 스캔 파일을 보고 지울 수 있습니다.
 - VPN에 직접 접속한 기기(외부의 아이폰 등)에서는 AirPrint 자동 탐색이 되지 않습니다.
 
