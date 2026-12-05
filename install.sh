@@ -5,7 +5,7 @@
 #   sudo sh install.sh sbc [sbc-setup options]    # the SBC with the printer
 #
 # For "sbc", options after the role go to deploy/sbc-setup.sh, e.g.
-#   sudo sh install.sh sbc --allow 10.8.0.0/24
+#   sudo sh install.sh sbc --allow <VPN network, e.g. 10.8.0.0/24>
 #
 # Run it again at any time to update; existing configuration is kept.
 # GITHUB_TOKEN, if set, is used for the download (private forks).

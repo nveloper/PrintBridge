@@ -160,7 +160,7 @@ CUPS 관리 화면의 Server Settings에서 Change Settings를 누르면 CUPS가
 | `state_dir` | 인증서·스캔 파일 위치 (기본 `/var/lib/printbridge`) |
 | `[scan]` `listen` | 스캔 서비스 주소. 인증이 없으므로 VPN 주소나 루프백에만 |
 | `[scan]` `dir` | 스캔 파일 보관 위치 (기본 `<state_dir>/scans`) |
-| `[[upstream]]` `url` | 중계할 CUPS 서버 (`ipps://10.8.0.1:631`) |
+| `[[upstream]]` `url` | 중계할 CUPS 서버 (`ipps://<SBC_IP>:631`) |
 | `[[upstream]]` `listen` | 이 장비에서 열 포트 (기본 `:631`) |
 | `[[upstream]]` `printers` | 광고할 큐. 생략하면 CUPS에서 공유된 큐를 자동으로 찾음 |
 | `[[upstream]]` `scan_url` | 스캔 서비스 주소. 지정하면 Scan 메뉴가 생김 |
@@ -197,7 +197,7 @@ sudo printbridge cups-access -allow "@LOCAL,$VPN_NET" open && sudo systemctl res
 ## 동작 방식
 
 - **주소 재작성**: 경로는 그대로 두고 호스트만 바꿉니다
-  (`ipp://<LXC>:631/printers/X` ↔ `ipp://10.8.0.1:631/printers/X`).
+  (`ipp://<LXC>:631/printers/X` ↔ `ipp://<SBC_IP>:631/printers/X`).
   IPP 메시지 안의 URI, HTTP 리다이렉트, HTML 링크에 적용하며 인쇄 데이터는 그대로 흘려보냅니다.
 - **광고 유지**: 30초마다 CUPS의 공유 큐와 속성을 확인해 광고를 맞춥니다. VPN이 끊겨 3번 연속 실패하면
   광고를 내리고, 복구되면 다시 올립니다.
