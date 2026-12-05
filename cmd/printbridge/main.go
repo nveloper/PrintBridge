@@ -158,6 +158,9 @@ func runProbe(cfg *bridge.Config, hc *http.Client) int {
 				fmt.Printf("  WARNING: neither image/urf nor application/pdf supported; not usable from Apple devices\n")
 				rc = 1
 			}
+			if up.Advertised() {
+				info.UUID = up.LocalUUID(info.UUID) // as the advertiser announces it
+			}
 			for _, t := range bridge.TXT(info, q, cfg.TLS, net.JoinHostPort(bridge.MDNSHostname(), port)) {
 				fmt.Printf("  %s\n", t)
 			}

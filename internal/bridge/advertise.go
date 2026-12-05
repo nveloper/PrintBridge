@@ -87,6 +87,7 @@ func (a *Advertiser) poll(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", q, err)
 		}
+		info.UUID = a.Upstream.LocalUUID(info.UUID) // a printer of its own here
 		a.publish(q, info, TXT(info, q, a.TLS, adminHost))
 	}
 	for q := range a.live {

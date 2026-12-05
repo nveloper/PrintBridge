@@ -721,3 +721,27 @@ func TestHomePage(t *testing.T) {
 		t.Errorf("nav: %s", nav)
 	}
 }
+
+func TestRelayUUID(t *testing.T) {
+	_, up, _ := setup(t, false)
+	own := up.LocalUUID("1234")
+	if own == "" || own == "1234" || own != up.LocalUUID("1234") || len(own) != 36 || own[14] != '5' {
+		t.Fatalf("LocalUUID = %q", own)
+	}
+	relay := NewRelay(up, 631, false, NewUpstreamClient())
+	relay.Advertises = true
+	rs := httptest.NewServer(relay)
+	defer rs.Close()
+	rm, _ := ippPost(t, rs.URL+"/printers/Test", "relay.local:631", goipp.OpGetPrinterAttributes,
+		"ipp://relay.local:631/printers/Test", nil, false)
+	if got := attrMap(rm.Printer)["printer-uuid"]; len(got) != 1 || got[0] != "urn:uuid:"+own {
+		t.Errorf("printer-uuid = %v, want %s", got, own)
+	}
+	// The print server's own pages keep the real one.
+	_, _, plain := setup(t, false)
+	rm, _ = ippPost(t, plain.URL+"/printers/Test", "relay.local:631", goipp.OpGetPrinterAttributes,
+		"ipp://relay.local:631/printers/Test", nil, false)
+	if got := attrMap(rm.Printer)["printer-uuid"]; got[0] != "urn:uuid:1234" {
+		t.Errorf("server printer-uuid = %v", got)
+	}
+}

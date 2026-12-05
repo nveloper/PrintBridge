@@ -289,6 +289,9 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		if alias != "" {
 			renamePrinter(&rmsg, alias)
 		}
+		if r.Advertises {
+			r.up.relocateUUIDs(&rmsg)
+		}
 		rhead, err := rmsg.EncodeBytes()
 		if err != nil {
 			http.Error(w, "cannot re-encode upstream response", http.StatusBadGateway)

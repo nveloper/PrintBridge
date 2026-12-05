@@ -1,6 +1,8 @@
 package bridge
 
 import (
+	"crypto/sha1"
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -81,6 +83,38 @@ func renamePrinter(m *goipp.Message, name string) {
 				g.Attrs[i].Values = goipp.Values{{T: goipp.TagText, V: goipp.String(name)}}
 			case "printer-dns-sd-name":
 				g.Attrs[i].Values = goipp.Values{{T: goipp.TagName, V: goipp.String(name)}}
+			}
+		}
+	}
+	m.Groups = groups
+}
+
+// LocalUUID is the identity a relay gives an upstream printer on its own
+// network. Clients merge printers that share a UUID and then show what
+// they remember of the other one (its name, its model), so the relay's
+// copy must not reuse the print server's. Derived from this machine, the
+// upstream and the original UUID, it stays the same across restarts.
+func (u *Upstream) LocalUUID(orig string) string {
+	if orig == "" {
+		return ""
+	}
+	h := sha1.Sum([]byte(MDNSHostname() + "\x00" + u.Key() + "\x00" + strings.ToLower(orig)))
+	h[6] = h[6]&0x0f | 0x50 // version 5
+	h[8] = h[8]&0x3f | 0x80 // RFC 4122 variant
+	return fmt.Sprintf("%x-%x-%x-%x-%x", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
+}
+
+// relocateUUIDs replaces printer-uuid values with the relay's own.
+func (u *Upstream) relocateUUIDs(m *goipp.Message) {
+	groups := m.AttrGroups()
+	for _, g := range groups {
+		for i := range g.Attrs {
+			if g.Attrs[i].Name != "printer-uuid" {
+				continue
+			}
+			for j, v := range g.Attrs[i].Values {
+				orig := strings.TrimPrefix(v.V.String(), "urn:uuid:")
+				g.Attrs[i].Values[j].V = goipp.String("urn:uuid:" + u.LocalUUID(orig))
 			}
 		}
 	}
