@@ -22,6 +22,8 @@ type Config struct {
 	// Theme replaces the upstream's web interface stylesheet with the
 	// built-in one. The pages themselves are relayed unchanged.
 	Theme bool `toml:"theme"`
+	// Debug logs every IPP request and what was answered.
+	Debug bool `toml:"debug"`
 	// StateDir holds the generated certificate.
 	StateDir string `toml:"state_dir"`
 	// Upstreams are the print servers to relay.

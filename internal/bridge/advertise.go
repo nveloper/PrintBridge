@@ -132,7 +132,7 @@ func (a *Advertiser) publish(q string, info *Info, txt []string) {
 		reg.servers = append(reg.servers, s)
 	}
 	a.live[q] = reg
-	log.Printf("[%s] %s: advertising %q (%s)", a.Upstream.base.Host, q, info.Name, info.MakeModel)
+	log.Printf("[%s] %s: advertising %q (%s) uuid %s", a.Upstream.base.Host, q, info.Name, info.MakeModel, info.UUID)
 }
 
 func (a *Advertiser) withdraw(q string) {

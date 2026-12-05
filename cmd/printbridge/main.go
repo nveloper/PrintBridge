@@ -104,6 +104,7 @@ func main() {
 		port := ln.Addr().(*net.TCPAddr).Port
 		relay := bridge.NewRelay(up, port, cfg.TLS, hc)
 		relay.Theme = cfg.Theme
+		relay.Debug = cfg.Debug
 		relay.Advertises = advertisedHere[up.Key()]
 		relay.Interfaces = ifaceNames
 		srv := &http.Server{Handler: relay, ReadHeaderTimeout: 30 * time.Second}

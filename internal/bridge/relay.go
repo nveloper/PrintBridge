@@ -85,6 +85,7 @@ type Relay struct {
 	// printers (a relay) or leaves that to CUPS (the print server).
 	Advertises bool
 	Interfaces []string // where it announces them, for the home page
+	Debug      bool     // log every IPP exchange
 }
 
 // NewUpstreamClient returns the HTTP client used to reach upstreams.
@@ -193,18 +194,24 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 
 	body, length := io.Reader(req.Body), req.ContentLength
 	var op goipp.Op
-	var alias string
+	var alias, printerURI string
 	if isIPP {
 		// Attributes are decoded and re-encoded; the document that
 		// follows them is streamed through untouched.
 		hdr := &io.LimitedReader{R: req.Body, N: maxIPPHeader}
 		var msg goipp.Message
 		if err := msg.Decode(hdr); err != nil {
+			if r.Debug {
+				log.Printf("debug: %s %s: malformed IPP request: %v", req.RemoteAddr, req.URL.Path, err)
+			}
 			http.Error(w, "malformed IPP request", http.StatusBadRequest)
 			return
 		}
 		op = goipp.Op(msg.Code)
 		alias = r.up.aliasFor(&msg)
+		if v := attrMap(msg.Operation)["printer-uri"]; len(v) > 0 {
+			printerURI = v[0]
+		}
 		rewriteURIs(&msg, r.up.toUpstream)
 		head, err := msg.EncodeBytes()
 		if err != nil {
@@ -306,6 +313,12 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		io.Copy(w, resp.Body)
 		if op == goipp.OpPrintJob || op == goipp.OpCreateJob || op == goipp.OpSendDocument {
 			log.Printf("[%s] %s from %s: %s", r.up.base.Host, op, req.RemoteAddr, goipp.Status(rmsg.Code))
+		}
+		if r.Debug {
+			a := attrMap(rmsg.Printer)
+			log.Printf("debug: %s %s tls=%v path=%s printer-uri=%s alias=%q -> HTTP %d %s; info=%q model=%q uuid=%q",
+				req.RemoteAddr, op, req.TLS != nil, req.URL.Path, printerURI, alias, resp.StatusCode, goipp.Status(rmsg.Code),
+				first(a["printer-info"], ""), first(a["printer-make-and-model"], ""), first(a["printer-uuid"], ""))
 		}
 
 	case strings.HasPrefix(ctype, "text/html") && req.Method != http.MethodHead:
