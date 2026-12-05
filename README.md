@@ -55,7 +55,7 @@ AirPrint 광고(mDNS)는 같은 망 안에서만 퍼지고 VPN을 넘지 못합�
 ### 1. SBC (오드로이드)
 
 ```sh
-curl -fsSL https://github.com/StaticDoDoubleG/PrintBridge/releases/download/latest/install.sh -o install.sh
+curl -fsSL https://github.com/nveloper/PrintBridge/releases/download/latest/install.sh -o install.sh
 sudo sh install.sh sbc --allow 10.8.0.0/24
 
 sudo sed -i 's/10\.8\.0\.1/10.8.0.1/g' /etc/printbridge/config.toml
@@ -71,7 +71,7 @@ scanimage -L
 ### 2. PVE LXC
 
 ```sh
-curl -fsSL https://github.com/StaticDoDoubleG/PrintBridge/releases/download/latest/install.sh -o install.sh
+curl -fsSL https://github.com/nveloper/PrintBridge/releases/download/latest/install.sh -o install.sh
 sudo sh install.sh relay
 
 sudo sed -i 's/10\.8\.0\.1/10.8.0.1/g; s/"eth0"/"eth0"/' /etc/printbridge/config.toml
@@ -212,6 +212,6 @@ go build -o printbridge ./cmd/printbridge
 ```
 
 `main`에 푸시하면 GitHub Actions가 `amd64`, `arm64`, `armv7`, `armv6`용으로 빌드해
-[latest 릴리스](https://github.com/StaticDoDoubleG/PrintBridge/releases/tag/latest)에 올립니다.
+[latest 릴리스](https://github.com/nveloper/PrintBridge/releases/tag/latest)에 올립니다.
 
 글꼴: Google Sans Flex, Noto Sans KR — SIL Open Font License 1.1 (`internal/bridge/theme/fonts/`).

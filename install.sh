@@ -11,7 +11,7 @@
 # GITHUB_TOKEN, if set, is used for the download (private forks).
 set -eu
 
-REPO=${PRINTBRIDGE_REPO:-StaticDoDoubleG/PrintBridge}
+REPO=${PRINTBRIDGE_REPO:-nveloper/PrintBridge}
 TAG=latest
 ROLE=${1:-}
 [ $# -gt 0 ] && shift
