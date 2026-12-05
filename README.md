@@ -31,7 +31,7 @@ AirPrint 광고(mDNS)는 같은 망 안에서만 퍼지고 VPN을 넘지 못합�
 | 장비 | 하는 일 |
 |---|---|
 | SBC | CUPS가 USB 출력, 드라이버, Apple 기기용 변환, 망 A 광고를 담당. printbridge는 스캔 서비스와 망 A용 관제 화면을 띄움 |
-| 릴레이 | printbridge가 SBC의 CUPS를 1:1로 비춤. 공유 프린터를 찾아 망 B에 광고하고 인쇄·관리 화면·스캔을 중계 |
+| 릴레이 | printbridge가 SBC의 CUPS를 1:1로 비춤. 공유 프린터를 찾아 망 B에 광고하고 인쇄·스캔을 중계하며, 망 B용 관제 화면을 띄움 |
 
 프린터·스캐너 드라이버는 SBC에만 설치합니다. printbridge는 IPP만 다루므로 다른 프린터도 CUPS에서 공유만 하면
 그대로 중계됩니다.
@@ -84,7 +84,7 @@ sudo systemctl start printbridge
 - 망 B의 아이폰에서 인쇄 메뉴를 열면 프린터가 보이는지
 - 관제 화면이 열리는지
   - 망 A: `https://<SBC 이름>.local:8631/`
-  - 망 B: `https://<릴레이 이름>.local/`
+  - 망 B: `https://<릴레이 이름>.local:631/`
   - 자체 서명 인증서라 처음 한 번 브라우저 경고가 뜹니다.
 
 문제가 있으면 해당 장비에서 `journalctl -u printbridge -n 50`을 확인합니다.
@@ -103,7 +103,14 @@ sudo systemctl start printbridge
 
 ### 관제 화면
 
-CUPS 웹 화면 그대로입니다(경로도 같음: `/printers/`, `/jobs/`, `/admin`). 프린터 상태, 작업 목록·취소,
+양쪽 망에서 각각 엽니다.
+
+| 망 | 주소 | 띄우는 곳 |
+|---|---|---|
+| A | `https://<SBC 이름>.local:8631/` | SBC |
+| B | `https://<릴레이 이름>.local:631/` | 릴레이 (SBC의 CUPS 화면을 VPN으로 중계) |
+
+`.local` 이름 대신 IP 주소도 됩니다. 화면은 CUPS 웹 화면 그대로입니다(경로도 같음: `/printers/`, `/jobs/`, `/admin`). 프린터 상태, 작업 목록·취소,
 프린터 일시정지·재개, 테스트 페이지, 프린터 추가·수정을 할 수 있습니다.
 
 ### 스캔
