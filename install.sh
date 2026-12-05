@@ -1,11 +1,13 @@
 #!/bin/sh
 # Installs or updates PrintBridge from the latest GitHub release.
 #
-#   sudo sh install.sh relay                      # the relay in the remote network
-#   sudo sh install.sh sbc [sbc-setup options]    # the SBC with the printer
+#   sudo sh install.sh relay --sbc-ip IP [--interface IF]
+#   sudo sh install.sh sbc   --sbc-ip IP [sbc-setup options]
 #
-# For "sbc", options after the role go to deploy/sbc-setup.sh, e.g.
-#   sudo sh install.sh sbc --allow <VPN network, e.g. 10.8.0.0/24>
+# --sbc-ip is the SBC's VPN address and --interface the relay's LAN
+# interface; both are written into a new /etc/printbridge/config.toml.
+# For "sbc", other options go to deploy/sbc-setup.sh, e.g.
+#   sudo sh install.sh sbc --sbc-ip 10.8.0.1 --allow 10.8.0.0/24
 #
 # Run it again at any time to update; existing configuration is kept.
 # GITHUB_TOKEN, if set, is used for the download (private forks).
@@ -13,12 +15,29 @@ set -eu
 
 REPO=${PRINTBRIDGE_REPO:-nveloper/PrintBridge}
 TAG=latest
+usage() { echo "usage: install.sh relay|sbc --sbc-ip IP [--interface IF] [sbc-setup options]" >&2; exit 2; }
 ROLE=${1:-}
 [ $# -gt 0 ] && shift
 case $ROLE in
 relay | sbc) ;;
-*) echo "usage: install.sh relay|sbc [sbc-setup options]" >&2; exit 2 ;;
+*) usage ;;
 esac
+
+# Take our own options out; the rest stay in "$@" for sbc-setup.sh.
+SBC_IP= IFACE=
+n=$#
+while [ "$n" -gt 0 ]; do
+	case $1 in
+	--sbc-ip | --interface)
+		[ "$n" -ge 2 ] || usage
+		if [ "$1" = --sbc-ip ]; then SBC_IP=$2; else IFACE=$2; fi
+		shift 2; n=$((n - 2)) ;;
+	*) set -- "$@" "$1"; shift; n=$((n - 1)) ;;
+	esac
+done
+case $SBC_IP in *[!0-9A-Fa-f.:]*) echo "bad --sbc-ip: $SBC_IP" >&2; exit 2 ;; esac
+case $IFACE in *[!A-Za-z0-9._@-]*) echo "bad --interface: $IFACE" >&2; exit 2 ;; esac
+[ "$ROLE" = relay ] || [ -z "$IFACE" ] || { echo "--interface is for relay only" >&2; exit 2; }
 [ "$(id -u)" -eq 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
 
 case $(uname -m) in
@@ -73,6 +92,15 @@ if [ ! -f /etc/printbridge/config.toml ]; then
 	[ "$ROLE" = sbc ] && example=config.sbc.example.toml
 	install -Dm644 "$SRC/deploy/$example" /etc/printbridge/config.toml
 	NEWCONF=1
+	# The examples use 10.8.0.1 and eth0; put the real values in.
+	if [ -n "$SBC_IP" ]; then
+		host=$SBC_IP
+		case $host in *:*) host="[$host]" ;; esac
+		sed -i "s/10\.8\.0\.1/$host/g" /etc/printbridge/config.toml
+	fi
+	[ -z "$IFACE" ] || sed -i "s/\"eth0\"/\"$IFACE\"/" /etc/printbridge/config.toml
+elif [ -n "$SBC_IP$IFACE" ]; then
+	echo "Keeping existing /etc/printbridge/config.toml; --sbc-ip/--interface not applied." >&2
 fi
 
 if [ "$ROLE" = sbc ]; then
@@ -85,7 +113,11 @@ systemctl daemon-reload
 if [ -n "$NEWCONF" ]; then
 	systemctl enable printbridge >/dev/null 2>&1
 	echo
-	echo "Installed. Edit /etc/printbridge/config.toml (addresses, interface), then:"
+	if [ -z "$SBC_IP" ]; then
+		echo "Installed. No --sbc-ip given: set the SBC address in /etc/printbridge/config.toml, then:"
+	else
+		echo "Installed. Check /etc/printbridge/config.toml, then:"
+	fi
 	echo "  printbridge -config /etc/printbridge/config.toml -probe"
 	echo "  systemctl start printbridge"
 else

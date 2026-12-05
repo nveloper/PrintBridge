@@ -42,26 +42,22 @@ AirPrint 광고(mDNS)는 같은 망 안에서만 퍼지고 VPN을 넘지 못합�
 - PVE LXC: Debian/Ubuntu, **망 B LAN에 브리지된** 네트워크 인터페이스
 - VPN: LXC에서 SBC의 VPN 주소로 631, 8632 포트에 닿을 것
 
-아래 명령은 다음 변수를 씁니다. 각 블록 맨 위의 값을 자기 환경에 맞게 고친 뒤 블록째 붙여 넣으세요.
+설치 스크립트에 환경에 맞는 값을 옵션으로 넘기면 설정 파일에 그대로 들어갑니다.
+아래 명령의 값은 예시이니 자기 환경의 값으로 바꿔 실행하세요.
 
-| 변수 | 의미 | 예 |
+| 옵션 | 의미 | 예 |
 |---|---|---|
-| `SBC_IP` | SBC의 VPN 주소 (SBC에서 `ip -br a`로 확인) | `10.8.0.1` |
-| `VPN_NET` | VPN 대역 (CIDR) | `10.8.0.0/24` |
-| `LAN_IF` | LXC의 망 B 쪽 인터페이스 이름 (`ip -br a`로 확인) | `eth0` |
+| `--sbc-ip` | SBC의 VPN 주소 (SBC에서 `ip -br a`로 확인) | `10.8.0.1` |
+| `--allow` | VPN 대역 (CIDR, SBC만) | `10.8.0.0/24` |
+| `--interface` | LXC의 망 B 쪽 인터페이스 이름 (LXC에서 `ip -br a`로 확인, 릴레이만) | `eth0` |
 
 ## 설치
 
 ### 1. SBC (오드로이드)
 
 ```sh
-SBC_IP=10.8.0.1
-VPN_NET=10.8.0.0/24
-
 curl -fsSL https://github.com/nveloper/PrintBridge/releases/download/latest/install.sh -o install.sh
-sudo sh install.sh sbc --allow "$VPN_NET"
-
-sudo sed -i "s/10\.8\.0\.1/$SBC_IP/g" /etc/printbridge/config.toml
+sudo sh install.sh sbc --sbc-ip 10.8.0.1 --allow 10.8.0.0/24
 sudo systemctl start printbridge
 
 lp -d "$(lpstat -e | head -1)" /usr/share/cups/data/testprint
@@ -74,13 +70,8 @@ scanimage -L
 ### 2. PVE LXC
 
 ```sh
-SBC_IP=10.8.0.1
-LAN_IF=eth0
-
 curl -fsSL https://github.com/nveloper/PrintBridge/releases/download/latest/install.sh -o install.sh
-sudo sh install.sh relay
-
-sudo sed -i "s/10\.8\.0\.1/$SBC_IP/g; s/\"eth0\"/\"$LAN_IF\"/" /etc/printbridge/config.toml
+sudo sh install.sh relay --sbc-ip 10.8.0.1 --interface eth0
 printbridge -config /etc/printbridge/config.toml -probe
 sudo systemctl start printbridge
 ```
@@ -160,7 +151,7 @@ CUPS 관리 화면의 Server Settings에서 Change Settings를 누르면 CUPS가
 | `state_dir` | 인증서·스캔 파일 위치 (기본 `/var/lib/printbridge`) |
 | `[scan]` `listen` | 스캔 서비스 주소. 인증이 없으므로 VPN 주소나 루프백에만 |
 | `[scan]` `dir` | 스캔 파일 보관 위치 (기본 `<state_dir>/scans`) |
-| `[[upstream]]` `url` | 중계할 CUPS 서버 (`ipps://<SBC_IP>:631`) |
+| `[[upstream]]` `url` | 중계할 CUPS 서버 (`ipps://<SBC VPN 주소>:631`) |
 | `[[upstream]]` `listen` | 이 장비에서 열 포트 (기본 `:631`) |
 | `[[upstream]]` `printers` | 광고할 큐. 생략하면 CUPS에서 공유된 큐를 자동으로 찾음 |
 | `[[upstream]]` `scan_url` | 스캔 서비스 주소. 지정하면 Scan 메뉴가 생김 |
@@ -176,17 +167,15 @@ CUPS 관리 화면의 Server Settings에서 Change Settings를 누르면 CUPS가
 같은 본체의 **L3250 Series** 드라이버를 대신 씁니다. 다른 항목을 쓰려면:
 
 ```sh
-VPN_NET=10.8.0.0/24
-sudo sh /usr/share/printbridge/deploy/sbc-setup.sh --ppd "L3110 Series" --allow "$VPN_NET"
+sudo sh /usr/share/printbridge/deploy/sbc-setup.sh --ppd "L3110 Series" --allow 10.8.0.0/24
 ```
 
 이미 잘 인쇄되는 CUPS 큐가 있다면 새로 만들 필요 없이 공유만 켜면 됩니다.
 
 ```sh
-VPN_NET=10.8.0.0/24
 sudo cupsctl --share-printers --remote-admin
 sudo lpadmin -p <큐 이름> -o printer-is-shared=true
-sudo printbridge cups-access -allow "@LOCAL,$VPN_NET" open && sudo systemctl restart cups
+sudo printbridge cups-access -allow @LOCAL,10.8.0.0/24 open && sudo systemctl restart cups
 ```
 
 ### 스캐너
@@ -197,7 +186,7 @@ sudo printbridge cups-access -allow "@LOCAL,$VPN_NET" open && sudo systemctl res
 ## 동작 방식
 
 - **주소 재작성**: 경로는 그대로 두고 호스트만 바꿉니다
-  (`ipp://<LXC>:631/printers/X` ↔ `ipp://<SBC_IP>:631/printers/X`).
+  (`ipp://<LXC>:631/printers/X` ↔ `ipp://<SBC>:631/printers/X`).
   IPP 메시지 안의 URI, HTTP 리다이렉트, HTML 링크에 적용하며 인쇄 데이터는 그대로 흘려보냅니다.
 - **광고 유지**: 30초마다 CUPS의 공유 큐와 속성을 확인해 광고를 맞춥니다. VPN이 끊겨 3번 연속 실패하면
   광고를 내리고, 복구되면 다시 올립니다.
