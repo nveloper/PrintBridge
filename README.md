@@ -42,23 +42,26 @@ AirPrint 광고(mDNS)는 같은 망 안에서만 퍼지고 VPN을 넘지 못합�
 - PVE LXC: Debian/Ubuntu, **망 B LAN에 브리지된** 네트워크 인터페이스
 - VPN: LXC에서 SBC의 VPN 주소로 631, 8632 포트에 닿을 것
 
-아래 명령에서 다음 세 값을 실제 값으로 바꿔 넣으세요.
+아래 명령은 다음 변수를 씁니다. 각 블록 맨 위의 값을 자기 환경에 맞게 고친 뒤 블록째 붙여 넣으세요.
 
-| 값 | 의미 |
-|---|---|
-| `10.8.0.1` | SBC의 VPN 주소 |
-| `10.8.0.0/24` | VPN 대역 |
-| `eth0` | LXC의 망 B 쪽 인터페이스 이름 (`ip -br a`로 확인) |
+| 변수 | 의미 | 예 |
+|---|---|---|
+| `SBC_IP` | SBC의 VPN 주소 (SBC에서 `ip -br a`로 확인) | `10.8.0.1` |
+| `VPN_NET` | VPN 대역 (CIDR) | `10.8.0.0/24` |
+| `LAN_IF` | LXC의 망 B 쪽 인터페이스 이름 (`ip -br a`로 확인) | `eth0` |
 
 ## 설치
 
 ### 1. SBC (오드로이드)
 
 ```sh
-curl -fsSL https://github.com/nveloper/PrintBridge/releases/download/latest/install.sh -o install.sh
-sudo sh install.sh sbc --allow 10.8.0.0/24
+SBC_IP=10.8.0.1
+VPN_NET=10.8.0.0/24
 
-sudo sed -i 's/10\.8\.0\.1/10.8.0.1/g' /etc/printbridge/config.toml
+curl -fsSL https://github.com/nveloper/PrintBridge/releases/download/latest/install.sh -o install.sh
+sudo sh install.sh sbc --allow "$VPN_NET"
+
+sudo sed -i "s/10\.8\.0\.1/$SBC_IP/g" /etc/printbridge/config.toml
 sudo systemctl start printbridge
 
 lp -d "$(lpstat -e | head -1)" /usr/share/cups/data/testprint
@@ -71,10 +74,13 @@ scanimage -L
 ### 2. PVE LXC
 
 ```sh
+SBC_IP=10.8.0.1
+LAN_IF=eth0
+
 curl -fsSL https://github.com/nveloper/PrintBridge/releases/download/latest/install.sh -o install.sh
 sudo sh install.sh relay
 
-sudo sed -i 's/10\.8\.0\.1/10.8.0.1/g; s/"eth0"/"eth0"/' /etc/printbridge/config.toml
+sudo sed -i "s/10\.8\.0\.1/$SBC_IP/g; s/\"eth0\"/\"$LAN_IF\"/" /etc/printbridge/config.toml
 printbridge -config /etc/printbridge/config.toml -probe
 sudo systemctl start printbridge
 ```
@@ -170,15 +176,17 @@ CUPS 관리 화면의 Server Settings에서 Change Settings를 누르면 CUPS가
 같은 본체의 **L3250 Series** 드라이버를 대신 씁니다. 다른 항목을 쓰려면:
 
 ```sh
-sudo sh /usr/share/printbridge/deploy/sbc-setup.sh --ppd "L3110 Series" --allow 10.8.0.0/24
+VPN_NET=10.8.0.0/24
+sudo sh /usr/share/printbridge/deploy/sbc-setup.sh --ppd "L3110 Series" --allow "$VPN_NET"
 ```
 
 이미 잘 인쇄되는 CUPS 큐가 있다면 새로 만들 필요 없이 공유만 켜면 됩니다.
 
 ```sh
+VPN_NET=10.8.0.0/24
 sudo cupsctl --share-printers --remote-admin
 sudo lpadmin -p <큐 이름> -o printer-is-shared=true
-sudo printbridge cups-access -allow @LOCAL,10.8.0.0/24 open && sudo systemctl restart cups
+sudo printbridge cups-access -allow "@LOCAL,$VPN_NET" open && sudo systemctl restart cups
 ```
 
 ### 스캐너
