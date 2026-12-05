@@ -113,8 +113,35 @@ if [ ! -f /etc/printbridge/config.toml ]; then
 		sed -i "s/10\.8\.0\.1/$host/g" /etc/printbridge/config.toml
 	fi
 	[ -z "$IFACE" ] || sed -i "s/^# interfaces = \[\"eth0\"\]/interfaces = [\"$IFACE\"]/" /etc/printbridge/config.toml
-elif [ -n "$SBC_IP$IFACE" ]; then
-	echo "Keeping existing /etc/printbridge/config.toml; --sbc-ip/--interface not applied." >&2
+else
+	[ -z "$SBC_IP$IFACE" ] ||
+		echo "Keeping existing /etc/printbridge/config.toml; --sbc-ip/--interface not applied (use --reset)." >&2
+	if [ "$ROLE" = relay ]; then
+		conf=/etc/printbridge/config.toml
+		# Older configs carried the example interface; drop it where that
+		# interface does not exist so the LAN is picked automatically.
+		if grep -q '^interfaces = \["eth0"\]' "$conf" && ! ip link show eth0 >/dev/null 2>&1; then
+			sed -i 's/^interfaces = \["eth0"\]/# interfaces = ["eth0"]/' "$conf"
+			echo "Removed interfaces = [\"eth0\"] (no such interface); the LAN interface is now picked automatically."
+		fi
+		# Older configs had no admin page on 8631: add one for the first upstream.
+		if ! grep -Eq '^[[:space:]]*listen[[:space:]]*=[[:space:]]*"[^"]*:8631"' "$conf"; then
+			url=$(sed -n 's/^[[:space:]]*url[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$conf" | head -1)
+			scan=$(sed -n 's/^[[:space:]]*scan_url[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$conf" | head -1)
+			if [ -n "$url" ]; then
+				{
+					echo
+					echo '# 관제 화면: https://<릴레이 IP>:8631/ (install.sh가 추가)'
+					echo '[[upstream]]'
+					echo "url = \"$url\""
+					echo 'listen = ":8631"'
+					[ -z "$scan" ] || echo "scan_url = \"$scan\""
+					echo 'advertise = false'
+				} >>"$conf"
+				echo "Added the admin page on port 8631 to $conf."
+			fi
+		fi
+	fi
 fi
 
 if [ "$ROLE" = sbc ]; then
