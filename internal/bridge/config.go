@@ -56,6 +56,9 @@ type Upstream struct {
 	// independent of their name on the print server. Keys are queue
 	// names ("EPSON_L3206") or paths ("printers/EPSON_L3206").
 	Names map[string]string `toml:"names"`
+	// Store holds the names set from the web page; they take
+	// precedence over Names. Shared by upstreams with the same URL.
+	Store *NameStore `toml:"-"`
 
 	scan *url.URL
 
@@ -131,8 +134,8 @@ func (u *Upstream) init() error {
 	}
 	names := make(map[string]string, len(u.Names))
 	for q, n := range u.Names {
-		n = strings.TrimSpace(n)
-		if n == "" || len(n) > 63 {
+		n, err := checkName(n)
+		if err != nil || n == "" {
 			return fmt.Errorf("upstream %q: name for %q must be 1-63 bytes", u.URL, q)
 		}
 		q = strings.Trim(q, "/")
@@ -146,6 +149,18 @@ func (u *Upstream) init() error {
 		u.Printers[i] = "/" + strings.Trim(p, "/")
 	}
 	return nil
+}
+
+// Key identifies the print server, whichever local port mirrors it.
+func (u *Upstream) Key() string { return u.base.String() }
+
+// Alias is the name queue is advertised under on this network, or ""
+// to use the print server's own.
+func (u *Upstream) Alias(queue string) string {
+	if n := u.Store.get(u.Key(), queue); n != "" {
+		return n
+	}
+	return u.Names[queue]
 }
 
 // Advertised reports whether the upstream's printers are announced.

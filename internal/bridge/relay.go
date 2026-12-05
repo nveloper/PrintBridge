@@ -52,21 +52,12 @@ var themeHandler = func() http.Handler {
 	return http.StripPrefix(themePrefix, http.FileServerFS(sub))
 }()
 
-// The first entry of the CUPS navigation bar is the product name,
-// linking to the CUPS project site.
-var brandRe = regexp.MustCompile(`(?is)(class="cups-header">\s*<ul>\s*<li>)\s*<a\b[^>]*>[^<]*</a>`)
-
 const brandLink = `<a href="/"><span class="pb-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V4.5A1.5 1.5 0 0 1 8.5 3h7A1.5 1.5 0 0 1 17 4.5V9"/><path d="M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/><path d="M10 17.5h4"/><path d="M17.5 12h.01"/></svg></span>PrintBridge</a>`
 
 // CUPS pages name its own icon; the themed pages use ours.
 var iconLinkRe = regexp.MustCompile(`(?i)<link\s+rel="?shortcut icon"?[^>]*>`)
 
 const iconLink = `<link rel="icon" href="/.printbridge/icons/favicon.svg" type="image/svg+xml"><link rel="icon" href="/.printbridge/icons/favicon-32.png" type="image/png" sizes="32x32"><link rel="apple-touch-icon" href="/.printbridge/icons/apple-touch-icon.png">`
-
-// With a scan service configured, its page joins the navigation bar.
-var navEndRe = regexp.MustCompile(`(?is)(class="cups-header">.*?)(</ul>)`)
-
-const scanLink = `<li><a href="/scan/">Scan</a></li>`
 
 // The Administration page gets a switch for the administration lock.
 //
@@ -90,6 +81,10 @@ type Relay struct {
 	Theme  bool
 	Client *http.Client
 	scan   http.Handler // reverse proxy to the scan service, or nil
+	// Advertises tells whether this machine announces the upstream's
+	// printers (a relay) or leaves that to CUPS (the print server).
+	Advertises bool
+	Interfaces []string // where it announces them, for the home page
 }
 
 // NewUpstreamClient returns the HTTP client used to reach upstreams.
@@ -158,10 +153,23 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	case accessPath:
 		r.serveAccess(w, req)
 		return
+	case apiStatus:
+		r.serveStatus(w, req)
+		return
+	case apiName:
+		r.serveName(w, req)
+		return
 	case accessPath + ".js":
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "max-age=300")
 		http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(accessJS))
+		return
+	}
+	// PrintBridge's home page in place of the CUPS start page.
+	if r.Theme && req.URL.Path == "/" && (req.Method == http.MethodGet || req.Method == http.MethodHead) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeContent(w, req, "", time.Time{}, bytes.NewReader(homeHTML))
 		return
 	}
 	// Browsers and iOS ask for these at fixed paths, where CUPS has its own.
@@ -305,11 +313,11 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 		page = r.rewriteHTML(page, host)
 		if r.Theme {
-			page = brandRe.ReplaceAll(page, []byte("${1}"+brandLink))
+			nav := strings.ReplaceAll(navHTML(req.URL.Path, r.scan != nil), "$", "$$")
+			page = navRe.ReplaceAll(page, []byte("${1}"+nav+"${2}"))
 			page = iconLinkRe.ReplaceAll(page, []byte(iconLink))
-		}
-		if r.scan != nil {
-			page = navEndRe.ReplaceAll(page, []byte("${1}"+scanLink+"${2}"))
+		} else if r.scan != nil {
+			page = navEndRe.ReplaceAll(page, []byte(`${1}<li><a href="/scan/">Scan</a></li>${2}`))
 		}
 		if p := strings.TrimSuffix(req.URL.Path, "/"); p == "/admin" && resp.StatusCode == http.StatusOK {
 			page = bodyEndRe.ReplaceAll(page, []byte(accessScript+"</body>"))

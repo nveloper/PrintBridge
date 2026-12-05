@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,6 +26,7 @@ type fakePrinter struct {
 	gotChunked bool
 	gotReferer string
 	conf       string // cupsd.conf
+	info       string // printer-info once modified
 }
 
 func (f *fakePrinter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +97,11 @@ func (f *fakePrinter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		pa := &resp.Printer
 		pa.Add(goipp.MakeAttr("printer-uri-supported", goipp.TagURI,
 			goipp.String("ipp://cups-host:631/printers/Test"), goipp.String("ipps://cups-host:631/printers/Test")))
-		pa.Add(goipp.MakeAttribute("printer-info", goipp.TagText, goipp.String("Test Printer")))
+		info := "Test Printer"
+		if f.info != "" {
+			info = f.info
+		}
+		pa.Add(goipp.MakeAttribute("printer-info", goipp.TagText, goipp.String(info)))
 		pa.Add(goipp.MakeAttribute("printer-make-and-model", goipp.TagText, goipp.String("Epson L3200 Series")))
 		pa.Add(goipp.MakeAttribute("printer-uuid", goipp.TagURI, goipp.String("urn:uuid:1234")))
 		pa.Add(goipp.MakeAttribute("printer-icons", goipp.TagURI, goipp.String("http://cups-host:631/icons/Test.png")))
@@ -105,6 +112,12 @@ func (f *fakePrinter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		pa.Add(goipp.MakeAttr("document-format-supported", goipp.TagMimeType,
 			goipp.String("application/vnd.cups-raw"), goipp.String("image/urf"), goipp.String("application/pdf")))
 		pa.Add(goipp.MakeAttr("urf-supported", goipp.TagKeyword, goipp.String("W8"), goipp.String("SRGB24"), goipp.String("RS360")))
+	case 0x4003: // CUPS-Add-Modify-Printer
+		if strings.Contains(f.conf, "Require") && r.Header.Get("Authorization") == "" {
+			resp.Code = goipp.Code(goipp.StatusErrorNotAuthenticated)
+			break
+		}
+		f.info = attrMap(m.Printer)["printer-info"][0]
 	case goipp.OpPrintJob:
 		resp.Job.Add(goipp.MakeAttribute("job-uri", goipp.TagURI, goipp.String("ipp://cups-host:631/jobs/7")))
 		resp.Job.Add(goipp.MakeAttribute("job-id", goipp.TagInteger, goipp.Integer(7)))
@@ -586,5 +599,121 @@ func TestFixedIconPaths(t *testing.T) {
 		if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/png" {
 			t.Errorf("%s: %d %s", p, rec.Code, rec.Header().Get("Content-Type"))
 		}
+	}
+}
+
+func postName(t *testing.T, url, queue, name, auth string) (int, string) {
+	req, _ := http.NewRequest("POST", url+apiName, strings.NewReader(`{"queue":"`+queue+`","name":"`+name+`"}`))
+	req.Header.Set("X-PrintBridge", "1")
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+func getStatus(t *testing.T, url string) homeStatus {
+	resp, err := http.Get(url + apiStatus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var st homeStatus
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func TestHomeRelayNames(t *testing.T) {
+	fp, up, _ := setup(t, false)
+	store, err := OpenNameStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	up.Store = store
+	relay := NewRelay(up, 631, false, NewUpstreamClient())
+	relay.Advertises, relay.Interfaces = true, []string{"ens18"}
+	rs := httptest.NewServer(relay)
+	defer rs.Close()
+
+	st := getStatus(t, rs.URL)
+	if st.Role != "relay" || len(st.Printers) != 1 || st.Printers[0].Name != "Test Printer" || st.Printers[0].Alias != "" {
+		t.Fatalf("status: %+v", st)
+	}
+	changed := store.Changed()
+	if code, b := postName(t, rs.URL, "/printers/Test", " 거실 프린터 ", ""); code != 200 {
+		t.Fatalf("set: %d %s", code, b)
+	}
+	select {
+	case <-changed:
+	default:
+		t.Error("advertiser not woken")
+	}
+	st = getStatus(t, rs.URL)
+	if p := st.Printers[0]; p.Name != "거실 프린터" || p.Alias != "거실 프린터" || p.CupsName != "Test Printer" {
+		t.Errorf("after set: %+v", p)
+	}
+	if fp.info != "" {
+		t.Error("relay changed the print server's name")
+	}
+	// Survives a restart.
+	again, _ := OpenNameStore(filepath.Dir(store.path))
+	if again.get(up.Key(), "/printers/Test") != "거실 프린터" {
+		t.Error("name not persisted")
+	}
+	if code, _ := postName(t, rs.URL, "/printers/Nope", "x", ""); code != 404 {
+		t.Errorf("unknown queue: %d", code)
+	}
+	if code, _ := postName(t, rs.URL, "/printers/Test", strings.Repeat("가", 22), ""); code != 400 {
+		t.Errorf("66-byte name: %d", code)
+	}
+	// Locked: a login is needed.
+	fp.conf = "<Location /admin>\n  Require user @SYSTEM\n</Location>\n"
+	if code, _ := postName(t, rs.URL, "/printers/Test", "x", ""); code != 401 {
+		t.Errorf("locked without login: %d", code)
+	}
+	if code, _ := postName(t, rs.URL, "/printers/Test", "", "Basic YWRtaW46cHc="); code != 200 {
+		t.Errorf("locked with login: %d", code)
+	}
+	if st = getStatus(t, rs.URL); st.Printers[0].Name != "Test Printer" {
+		t.Errorf("reset: %+v", st.Printers[0])
+	}
+}
+
+func TestHomeServerNames(t *testing.T) {
+	fp, _, rs := setup(t, false) // CUPS announces: names go to CUPS
+	if st := getStatus(t, rs.URL); st.Role != "server" {
+		t.Fatalf("role %q", st.Role)
+	}
+	if code, b := postName(t, rs.URL, "/printers/Test", "Office", ""); code != 200 || fp.info != "Office" {
+		t.Fatalf("set: %d %s, info %q", code, b, fp.info)
+	}
+	if code, _ := postName(t, rs.URL, "/printers/Test", "", ""); code != 400 {
+		t.Errorf("empty name: %d", code)
+	}
+	fp.conf = "Require user @SYSTEM"
+	if code, _ := postName(t, rs.URL, "/printers/Test", "x", ""); code != 401 {
+		t.Errorf("locked: %d", code)
+	}
+}
+
+func TestHomePage(t *testing.T) {
+	_, up, _ := setup(t, false)
+	relay := NewRelay(up, 631, false, NewUpstreamClient())
+	relay.Theme = true
+	rec := httptest.NewRecorder()
+	relay.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "/.printbridge/api/status") {
+		t.Errorf("home: %d", rec.Code)
+	}
+	nav := navHTML("/printers/Test", false)
+	if !strings.Contains(nav, `<a class="active" href="/printers/">`) || strings.Contains(nav, "/scan/") || strings.Contains(nav, `class="active" href="/"`) {
+		t.Errorf("nav: %s", nav)
 	}
 }

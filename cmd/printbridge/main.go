@@ -38,11 +38,23 @@ func main() {
 	}
 	hc := bridge.NewUpstreamClient()
 
+	store, err := bridge.OpenNameStore(cfg.StateDir)
+	if err != nil {
+		log.Fatalf("names: %v", err)
+	}
+	advertisedHere := map[string]bool{} // by upstream key
+	for _, up := range cfg.Upstreams {
+		up.Store = store
+		if up.Advertised() {
+			advertisedHere[up.Key()] = true
+		}
+	}
 	if *probe {
 		os.Exit(runProbe(cfg, hc))
 	}
 
 	var ifaces []net.Interface
+	var ifaceNames []string
 	for _, up := range cfg.Upstreams {
 		if !up.Advertised() {
 			continue
@@ -51,11 +63,10 @@ func main() {
 		if err != nil {
 			log.Fatalf("config: %v", err)
 		}
-		names := make([]string, len(ifaces))
-		for i, f := range ifaces {
-			names[i] = f.Name
+		for _, f := range ifaces {
+			ifaceNames = append(ifaceNames, f.Name)
 		}
-		log.Printf("advertising on %s", strings.Join(names, ", "))
+		log.Printf("advertising on %s", strings.Join(ifaceNames, ", "))
 		break
 	}
 	var tlsCfg *tls.Config
@@ -93,6 +104,8 @@ func main() {
 		port := ln.Addr().(*net.TCPAddr).Port
 		relay := bridge.NewRelay(up, port, cfg.TLS, hc)
 		relay.Theme = cfg.Theme
+		relay.Advertises = advertisedHere[up.Key()]
+		relay.Interfaces = ifaceNames
 		srv := &http.Server{Handler: relay, ReadHeaderTimeout: 30 * time.Second}
 		servers = append(servers, srv)
 		if cfg.TLS {

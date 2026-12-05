@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PrintBridge</title>
+<link rel="stylesheet" href="/cups.css">
+<link rel="icon" href="/.printbridge/icons/favicon.svg" type="image/svg+xml"><link rel="icon" href="/.printbridge/icons/favicon-32.png" type="image/png" sizes="32x32"><link rel="apple-touch-icon" href="/.printbridge/icons/apple-touch-icon.png">
+<style>
+/* PrintBridge home page; colours and controls come from /cups.css. */
+.pb-lede { max-width: 760px; margin: 4px 0 20px; color: var(--on-surface-variant); font-size: 15px; word-break: keep-all; }
+.pb-facts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 32px; padding: 0; list-style: none; }
+.pb-facts li { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 14px; border-radius: var(--r-full); background: var(--field); color: var(--on-surface-variant); font-size: 13px; }
+.pb-facts b { color: var(--on-surface); font-weight: 500; }
+.pb-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--outline); }
+.pb-dot.ok { background: #2e9d5b; } .pb-dot.bad { background: var(--error); }
+.pb-error { margin: 0 0 24px; padding: 12px 16px; border-radius: var(--r-md); background: var(--error-container); color: var(--on-error-container); font-size: 14px; }
+.pb-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
+.pb-card { display: grid; gap: 14px; padding: 20px; border-radius: var(--r-md); background: var(--page); }
+.pb-card header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.pb-card h3 { margin: 0; font-size: 20px; font-weight: 500; line-height: 1.3; word-break: break-word; }
+.pb-card .sub { margin: 2px 0 0; color: var(--on-surface-variant); font-size: 13px; }
+.pb-state { flex: none; padding: 4px 12px; border-radius: var(--r-full); background: var(--secondary-container); color: var(--on-secondary-container); font-size: 12px; font-weight: 500; }
+.pb-state.stopped { background: var(--error-container); color: var(--on-error-container); }
+.pb-name { display: grid; gap: 6px; }
+.pb-name label { color: var(--on-surface-variant); font-size: 13px; font-weight: 500; }
+.pb-name .row { display: flex; gap: 8px; }
+.pb-name input { flex: 1; min-width: 0; margin: 0; background: var(--surface); }
+.pb-name button { margin: 0; }
+.pb-name button.primary { border-color: transparent; background: var(--primary); color: var(--on-primary); }
+.pb-name .hint { margin: 0; color: var(--on-surface-variant); font-size: 12px; word-break: keep-all; }
+.pb-name .hint a { color: var(--primary); text-decoration: underline; cursor: pointer; }
+.pb-name .msg { min-height: 0; margin: 0; font-size: 12px; }
+.pb-name .msg.error { color: var(--error); }
+.pb-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; color: var(--on-surface-variant); font-size: 13px; }
+.pb-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.pb-links a, .pb-tiles a {
+  display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border-radius: var(--r-full);
+  background: var(--secondary-container); color: var(--on-secondary-container); font-size: 13px; font-weight: 500; text-decoration: none;
+}
+.pb-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.pb-tiles a { display: grid; gap: 4px; min-height: 0; padding: 18px 20px; border-radius: var(--r-md); background: var(--page); color: var(--on-surface); }
+.pb-tiles a b { font-size: 16px; font-weight: 500; }
+.pb-tiles a span { color: var(--on-surface-variant); font-size: 13px; font-weight: 400; word-break: keep-all; }
+.pb-tiles a:hover, .pb-links a:hover { box-shadow: inset 0 0 0 99px var(--state-hover); }
+.pb-empty { padding: 24px 0; color: var(--on-surface-variant); }
+h2.pb-h { margin: 36px 0 12px; }
+button:disabled { opacity: .45; cursor: default; pointer-events: none; }
+@media (max-width: 600px) { .pb-cards { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<div class="cups-header">
+  <ul>
+    <li><a href="/"><span class="pb-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V4.5A1.5 1.5 0 0 1 8.5 3h7A1.5 1.5 0 0 1 17 4.5V9"/><path d="M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/><path d="M10 17.5h4"/><path d="M17.5 12h.01"/></svg></span>PrintBridge</a></li>
+    <li><a class="active" href="/">Home</a></li>
+    <li><a href="/printers/">Printers</a></li>
+    <li><a href="/jobs/">Jobs</a></li>
+    <li id="nav-scan" hidden><a href="/scan/">Scan</a></li>
+    <li><a href="/admin">Administration</a></li>
+  </ul>
+</div>
+<div class="cups-body">
+  <h1 id="title">PrintBridge</h1>
+  <p class="pb-lede" id="lede"></p>
+  <ul class="pb-facts" id="facts"></ul>
+  <p class="pb-error" id="error" hidden></p>
+
+  <h2 class="pb-h">Printers</h2>
+  <div class="pb-cards" id="cards"></div>
+  <p class="pb-empty" id="empty" hidden>No shared printers found on the print server. Share a printer in CUPS (Administration &rarr; Share printers, and the printer's Modify page) and it appears here.</p>
+
+  <h2 class="pb-h">More</h2>
+  <div class="pb-tiles">
+    <a href="/scan/" id="tile-scan" hidden><b>Scan</b><span>Scan from the scanner on the print server and download PDF, JPEG or PNG files.</span></a>
+    <a href="/jobs/"><b>Jobs</b><span>See what is printing and waiting, and cancel jobs.</span></a>
+    <a href="/admin"><b>Administration</b><span>CUPS settings: add or change printers and drivers, sharing, and the administration lock.</span></a>
+  </div>
+</div>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  var STATE = { idle: 'Ready', printing: 'Printing', stopped: 'Stopped' };
+  var role = '';
+
+  function fact(dot, label, value) {
+    var li = el('li');
+    if (dot) li.appendChild(el('span', 'pb-dot ' + dot));
+    li.appendChild(document.createTextNode(label + ' '));
+    li.appendChild(el('b', null, value));
+    $('facts').appendChild(li);
+  }
+
+  function card(p) {
+    var c = el('section', 'pb-card');
+    var head = el('header'), titles = el('div');
+    titles.appendChild(el('h3', null, p.name));
+    titles.appendChild(el('p', 'sub', [p.model, p.location].filter(Boolean).join(' · ')));
+    head.appendChild(titles);
+    head.appendChild(el('span', 'pb-state ' + p.state, STATE[p.state] || p.state));
+    c.appendChild(head);
+
+    // The name this network sees.
+    var box = el('div', 'pb-name');
+    var id = 'n-' + p.queue.replace(/\W/g, '_');
+    var lab = el('label', null, 'Name on this network'); lab.htmlFor = id;
+    var row = el('div', 'row');
+    var input = el('input'); input.id = id; input.maxLength = 63;
+    input.value = role === 'relay' ? p.alias : p.cupsName;
+    input.placeholder = p.cupsName;
+    var save = el('button', 'primary', 'Save'); save.type = 'button'; save.disabled = true;
+    row.appendChild(input); row.appendChild(save);
+    var hint = el('p', 'hint');
+    var msg = el('p', 'msg'); msg.setAttribute('role', 'status');
+    if (role === 'relay') {
+      hint.textContent = p.alias
+        ? 'Only this network sees this name. The print server calls it “' + p.cupsName + '”. '
+        : 'Empty: this network sees the print server\'s name, “' + p.cupsName + '”.';
+      if (p.alias) {
+        var reset = el('a', null, 'Use the print server\'s name');
+        reset.onclick = function () { input.value = ''; submit(); };
+        hint.appendChild(reset);
+      }
+    } else {
+      hint.textContent = 'This is the printer\'s description in CUPS, announced on this network. Relays use it too unless they set a name of their own.';
+    }
+    box.appendChild(lab); box.appendChild(row); box.appendChild(hint); box.appendChild(msg);
+    c.appendChild(box);
+
+    function dirty() { return input.value.trim() !== (role === 'relay' ? p.alias : p.cupsName); }
+    input.oninput = function () { save.disabled = !dirty() || (role !== 'relay' && !input.value.trim()); msg.textContent = ''; };
+    input.onkeydown = function (e) { if (e.key === 'Enter' && !save.disabled) submit(); };
+    save.onclick = submit;
+    function submit() {
+      save.disabled = true; input.disabled = true;
+      msg.className = 'msg'; msg.textContent = 'Saving…';
+      fetch('/.printbridge/api/name', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PrintBridge': '1' },
+        body: JSON.stringify({ queue: p.queue, name: input.value })
+      }).then(function (r) {
+        if (r.ok) return load();
+        return r.text().then(function (t) { throw new Error(r.status === 401 ? 'The administration lock is on: log in with an administrator account.' : t.trim()); });
+      }).catch(function (e) {
+        input.disabled = false; save.disabled = !dirty();
+        msg.className = 'msg error'; msg.textContent = 'Not saved: ' + e.message;
+      });
+    }
+
+    var meta = el('p', 'pb-meta');
+    meta.appendChild(el('span', null, p.jobs ? p.jobs + (p.jobs === 1 ? ' job waiting' : ' jobs waiting') : 'No jobs waiting'));
+    meta.appendChild(el('span', null, p.airprint ? 'AirPrint ready' : 'Not usable from Apple devices: no PDF or URF support'));
+    if (p.message) meta.appendChild(el('span', null, p.message));
+    c.appendChild(meta);
+
+    var links = el('div', 'pb-links');
+    var manage = el('a', null, 'Manage in CUPS'); manage.href = p.queue; links.appendChild(manage);
+    var jobs = el('a', null, 'Jobs'); jobs.href = p.queue + '?which_jobs=all'; links.appendChild(jobs);
+    c.appendChild(links);
+    return c;
+  }
+
+  function load() {
+    return fetch('/.printbridge/api/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (s) {
+      role = s.role;
+      $('nav-scan').hidden = $('tile-scan').hidden = !s.scan;
+      $('facts').textContent = '';
+      if (s.role === 'relay') {
+        $('title').textContent = 'Relay ' + s.host.replace(/\.local$/, '');
+        $('lede').textContent = 'This relay announces the printers of the print server at ' + s.upstream.replace(/:631$/, '') +
+          ' on this network, so phones and computers here can print without a VPN. Print jobs, these pages and scans travel to the print server over the VPN.';
+        fact('', 'Announcing on', (s.interfaces || []).join(', ') || '–');
+      } else {
+        $('title').textContent = 'Print server ' + s.host.replace(/\.local$/, '');
+        $('lede').textContent = 'The printers are attached here. CUPS announces them on this network; PrintBridge relays on other networks pass them on over the VPN.';
+      }
+      fact(s.error ? 'bad' : 'ok', 'Print server', s.upstream.replace(/:631$/, '') + (s.error ? ' · unreachable' : ' · connected'));
+      fetch('/.printbridge/access').then(function (r) { return r.json(); }).then(function (a) {
+        fact('', 'Administration', a.locked ? 'locked' : 'open');
+      }).catch(function () {});
+      $('error').hidden = !s.error;
+      $('error').textContent = s.error ? 'Cannot reach the print server: ' + s.error : '';
+      var cards = $('cards');
+      cards.textContent = '';
+      s.printers.forEach(function (p) { cards.appendChild(card(p)); });
+      $('empty').hidden = s.printers.length > 0 || !!s.error;
+    });
+  }
+  load().catch(function () { $('error').hidden = false; $('error').textContent = 'Cannot reach PrintBridge.'; });
+})();
+</script>
+</body>
+</html>

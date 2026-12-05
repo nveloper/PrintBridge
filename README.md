@@ -118,28 +118,43 @@ sudo systemctl start printbridge
 애플 기기에서 공유 → 프린트를 누르면 프린터가 보입니다. 위치(Location)는 CUPS에 적은 값이 표시되며,
 관리 화면의 프린터 → Administration → Modify Printer에서 바꿀 수 있습니다.
 
-릴레이가 광고하는 프린터 이름은 CUPS의 이름을 따르지만, 릴레이 설정의 `names`로 그 망에서만 쓸 별칭을
-따로 정할 수 있습니다. 프린터 목록의 이름과 프린터 정보의 Name(IPP `printer-info`) 모두 별칭으로 보이며,
-SBC 쪽 이름은 바뀌지 않습니다.
-
-```toml
-[[upstream]]
-url = "ipps://10.8.0.1:631"
-names = { "EPSON_L3206" = "거실 프린터 (원격)" }
-```
-
 ### 관제 화면
 
-SBC와 릴레이 모두 같은 8631 포트로 엽니다. 둘 다 같은 화면(테마 + Scan 메뉴)이고,
-릴레이 쪽은 SBC의 화면을 VPN으로 받아 전달합니다. 631 포트는 인쇄(AirPrint)용입니다.
+SBC와 릴레이 모두 8631 포트로 엽니다. 631 포트는 인쇄(AirPrint)용입니다.
 
 | 장비 | 주소 |
 |---|---|
 | SBC | `https://<SBC IP>:8631/` |
 | 릴레이 | `https://<릴레이 IP>:8631/` |
 
-화면은 CUPS 웹 화면 그대로입니다(경로도 같음: `/printers/`, `/jobs/`, `/admin`). 프린터 상태, 작업 목록·취소,
-프린터 일시정지·재개, 테스트 페이지, 프린터 추가·수정을 할 수 있습니다.
+첫 화면(Home)은 PrintBridge 화면입니다.
+
+- 이 장비의 역할(프린트 서버 / 릴레이), 광고하는 인터페이스, 프린트 서버 연결 상태, 관리 잠금 상태
+- 프린터마다 상태(Ready·Printing·Stopped), 대기 작업 수, AirPrint 사용 가능 여부
+- **이 망에서 쓰는 이름**: 프린터 카드의 *Name on this network*에서 바꿉니다
+- Scan, Jobs, Administration(CUPS 설정) 바로가기
+
+Printers, Jobs, Administration은 CUPS 화면이며 드라이버, 프린터 추가·수정, 공유, 관리 잠금은 그쪽에서 합니다.
+
+#### 망마다 다른 프린터 이름
+
+AirPrint 목록과 프린터 정보의 Name에 보이는 이름을 망마다 따로 정할 수 있습니다.
+
+- **릴레이(망 B)**: 릴레이 관제 화면에서 바꾼 이름은 그 망에서만 쓰입니다. SBC의 이름은 바뀌지 않습니다.
+  비우면 SBC의 이름을 따릅니다. 바꾸면 바로 다시 광고하며, 릴레이의 `/var/lib/printbridge/names.json`에 저장되어
+  재시작해도 유지됩니다.
+- **SBC(망 A)**: SBC 관제 화면에서 바꾸면 CUPS의 프린터 설명(Description)이 바뀝니다. 망 A는 CUPS가 광고하므로
+  이 이름이 망 A의 이름이 되고, 자기 이름을 정하지 않은 릴레이도 이 이름을 따릅니다.
+
+관리 잠금이 켜져 있으면 이름을 바꿀 때 CUPS 관리자 로그인을 요구합니다.
+
+설정 파일의 `names`로 릴레이의 기본 이름을 정해 둘 수도 있습니다. 화면에서 정한 이름이 우선합니다.
+
+```toml
+[[upstream]]
+url = "ipps://10.8.0.1:631"
+names = { "EPSON_L3206" = "거실 프린터 (원격)" }
+```
 
 ### 스캔
 
@@ -190,7 +205,7 @@ CUPS 관리 화면의 Server Settings에서 Change Settings를 누르면 CUPS가
 | `[[upstream]]` `url` | 중계할 CUPS 서버 (`ipps://<SBC 주소>:631`) |
 | `[[upstream]]` `listen` | 이 장비에서 열 포트 (기본 `:631`) |
 | `[[upstream]]` `printers` | 광고할 큐. 생략하면 CUPS에서 공유된 큐를 자동으로 찾음 |
-| `[[upstream]]` `names` | 이 망에 광고할 이름(별칭). 큐 이름별로 지정, SBC의 CUPS 이름과 별개. 예: `names = { "EPSON_L3206" = "거실 프린터 (원격)" }` |
+| `[[upstream]]` `names` | 이 망에 광고할 이름(별칭). 큐 이름별로 지정, SBC의 CUPS 이름과 별개. 관제 화면에서 정한 이름이 우선. 예: `names = { "EPSON_L3206" = "거실 프린터 (원격)" }` |
 | `[[upstream]]` `scan_url` | 스캔 서비스 주소. 지정하면 Scan 메뉴가 생김 |
 | `[[upstream]]` `advertise` | `false`면 광고하지 않음 (SBC에서는 CUPS가 이미 광고하므로 `false`) |
 

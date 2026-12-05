@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/OpenPrinting/goipp"
@@ -16,7 +17,11 @@ import (
 // Info is what we need to know about an upstream printer in order to
 // advertise it as an AirPrint printer.
 type Info struct {
-	Name      string // configured name, else printer-info, else printer-name
+	Name      string // alias on this network, else CupsName
+	CupsName  string // printer-info, else printer-name
+	State     int    // printer-state: 3 idle, 4 processing, 5 stopped
+	Message   string // printer-state-message
+	Jobs      int    // queued-job-count
 	MakeModel string
 	Location  string
 	UUID      string
@@ -120,7 +125,10 @@ func (u *Upstream) Probe(ctx context.Context, hc *http.Client, path string) (*In
 		URF:       a["urf-supported"],
 		Kind:      a["printer-kind"],
 		Color:     first(a["color-supported"], "false") == "true",
+		Message:   first(a["printer-state-message"], ""),
 	}
+	info.State, _ = strconv.Atoi(first(a["printer-state"], "3"))
+	info.Jobs, _ = strconv.Atoi(first(a["queued-job-count"], "0"))
 	for _, s := range a["sides-supported"] {
 		if strings.HasPrefix(s, "two-sided") {
 			info.Duplex = true
@@ -133,8 +141,9 @@ func (u *Upstream) Probe(ctx context.Context, hc *http.Client, path string) (*In
 			}
 		}
 	}
-	if n := u.Names[path]; n != "" {
-		info.Name = n // the name advertised here, set in the config
+	info.CupsName = info.Name
+	if n := u.Alias(path); n != "" {
+		info.Name = n // the name advertised here
 	}
 	return info, nil
 }

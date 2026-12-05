@@ -45,6 +45,7 @@ func (a *Advertiser) Run(ctx context.Context) {
 	a.live = map[string]*registration{}
 	defer a.withdrawAll()
 	failures := 0
+	renamed := a.Upstream.Store.Changed()
 	t := time.NewTicker(probeInterval)
 	defer t.Stop()
 	for {
@@ -69,6 +70,7 @@ func (a *Advertiser) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-renamed: // a name was changed on the web page
 		}
 	}
 }

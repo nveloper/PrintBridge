@@ -56,13 +56,10 @@ func (u *Upstream) toLocal(s, clientHost string, tlsOK bool) string {
 // aliasFor returns the configured name of the queue an IPP request is
 // addressed to, or "".
 func (u *Upstream) aliasFor(m *goipp.Message) string {
-	if len(u.Names) == 0 {
-		return ""
-	}
 	for _, a := range m.Operation {
 		if a.Name == "printer-uri" && len(a.Values) > 0 {
 			if p, err := url.Parse(a.Values[0].V.String()); err == nil {
-				return u.Names["/"+strings.Trim(p.Path, "/")]
+				return u.Alias("/" + strings.Trim(p.Path, "/"))
 			}
 		}
 	}
