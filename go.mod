@@ -1,4 +1,4 @@
-module github.com/staticdodoubleg/printbridge
+module github.com/nveloper/printbridge
 
 go 1.24.7
 

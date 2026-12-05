@@ -20,7 +20,7 @@ import (
 
 	"github.com/OpenPrinting/goipp"
 
-	"github.com/staticdodoubleg/printbridge/internal/cupsconf"
+	"github.com/nveloper/printbridge/internal/cupsconf"
 )
 
 const (

@@ -18,9 +18,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/staticdodoubleg/printbridge/internal/bridge"
-	"github.com/staticdodoubleg/printbridge/internal/cupsconf"
-	"github.com/staticdodoubleg/printbridge/internal/scan"
+	"github.com/nveloper/printbridge/internal/bridge"
+	"github.com/nveloper/printbridge/internal/cupsconf"
+	"github.com/nveloper/printbridge/internal/scan"
 )
 
 func main() {
