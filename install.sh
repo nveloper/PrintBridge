@@ -7,9 +7,8 @@
 # For "sbc", options after the role go to deploy/sbc-setup.sh, e.g.
 #   sudo sh install.sh sbc --allow 10.8.0.0/24
 #
-# The repository is private, so downloads need a GitHub token with read
-# access to it:  sudo GITHUB_TOKEN=... sh install.sh relay
 # Run it again at any time to update; existing configuration is kept.
+# GITHUB_TOKEN, if set, is used for the download (private forks).
 set -eu
 
 REPO=${PRINTBRIDGE_REPO:-StaticDoDoubleG/PrintBridge}
@@ -41,7 +40,7 @@ trap 'rm -rf "$TMP"' EXIT
 fetch() {
 	if [ -z "${GITHUB_TOKEN:-}" ]; then
 		curl -fsSL -o "$2" "https://github.com/$REPO/releases/download/$TAG/$1" && return
-		echo "Download failed. The repository is private: set GITHUB_TOKEN." >&2
+		echo "Download failed: https://github.com/$REPO/releases/download/$TAG/$1" >&2
 		exit 1
 	fi
 	auth="Authorization: Bearer $GITHUB_TOKEN"
