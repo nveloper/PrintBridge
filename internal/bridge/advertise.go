@@ -88,7 +88,7 @@ func (a *Advertiser) poll(ctx context.Context) error {
 			return fmt.Errorf("%s: %w", q, err)
 		}
 		info.UUID = a.Upstream.LocalUUID(info.UUID) // a printer of its own here
-		a.publish(q, info, TXT(info, q, a.TLS, adminHost))
+		a.publish(q, info, TXT(info, a.Upstream.LocalPath(q), a.TLS, adminHost))
 	}
 	for q := range a.live {
 		if !slices.Contains(queues, q) {

@@ -107,7 +107,7 @@ func (r *Relay) serveStatus(w http.ResponseWriter, req *http.Request) {
 			state = "idle"
 		}
 		st.Printers = append(st.Printers, printerStatus{
-			Queue: q, Name: info.Name, CupsName: info.CupsName, Alias: r.up.Alias(q),
+			Queue: r.up.LocalPath(q), Name: info.Name, CupsName: info.CupsName, Alias: r.up.Alias(q),
 			Model: info.MakeModel, Location: info.Location, State: state, Message: info.Message,
 			Jobs: info.Jobs, AirPrint: info.AirPrintReady(),
 		})
@@ -146,6 +146,7 @@ func (r *Relay) serveName(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "print server unreachable", http.StatusBadGateway)
 		return
 	}
+	q.Queue = r.up.UpstreamPath(q.Queue)
 	if !contains(queues, q.Queue) {
 		http.Error(w, "no such printer", http.StatusNotFound)
 		return

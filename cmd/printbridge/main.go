@@ -49,6 +49,9 @@ func main() {
 			advertisedHere[up.Key()] = true
 		}
 	}
+	for _, up := range cfg.Upstreams {
+		up.Hide = advertisedHere[up.Key()] // a relay: keep the print server's names out of sight
+	}
 	if *probe {
 		os.Exit(runProbe(cfg, hc))
 	}
@@ -162,7 +165,7 @@ func runProbe(cfg *bridge.Config, hc *http.Client) int {
 			if up.Advertised() {
 				info.UUID = up.LocalUUID(info.UUID) // as the advertiser announces it
 			}
-			for _, t := range bridge.TXT(info, q, cfg.TLS, net.JoinHostPort(bridge.MDNSHostname(), port)) {
+			for _, t := range bridge.TXT(info, up.LocalPath(q), cfg.TLS, net.JoinHostPort(bridge.MDNSHostname(), port)) {
 				fmt.Printf("  %s\n", t)
 			}
 		}

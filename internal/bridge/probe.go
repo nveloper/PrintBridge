@@ -71,6 +71,7 @@ func (u *Upstream) ippCall(ctx context.Context, hc *http.Client, path string, re
 // configured ones, or else every queue CUPS reports as shared.
 func (u *Upstream) Queues(ctx context.Context, hc *http.Client) ([]string, error) {
 	if len(u.Printers) > 0 {
+		u.rememberQueues(u.Printers)
 		return u.Printers, nil
 	}
 	const opCupsGetPrinters = 0x4002
@@ -96,6 +97,7 @@ func (u *Upstream) Queues(ctx context.Context, hc *http.Client) ([]string, error
 		}
 	}
 	sort.Strings(out)
+	u.rememberQueues(out)
 	return out, nil
 }
 
@@ -143,6 +145,7 @@ func (u *Upstream) Probe(ctx context.Context, hc *http.Client, path string) (*In
 		}
 	}
 	info.CupsName = info.Name
+	u.rememberInfo(path, info.CupsName)
 	if n := u.Alias(path); n != "" {
 		info.Name, info.Alias = n, n // the name advertised here
 	}

@@ -26,6 +26,7 @@ func (u *Upstream) toUpstream(s string) string {
 		return s
 	}
 	p.Scheme, p.Host = u.base.Scheme, u.base.Host
+	p.Path, p.RawPath = u.UpstreamPath(p.Path), ""
 	return p.String()
 }
 
@@ -52,6 +53,7 @@ func (u *Upstream) toLocal(s, clientHost string, tlsOK bool) string {
 		return s
 	}
 	p.Host = clientHost
+	p.Path, p.RawPath = u.LocalPath(p.Path), ""
 	return p.String()
 }
 
@@ -61,7 +63,7 @@ func (u *Upstream) aliasFor(m *goipp.Message) string {
 	for _, a := range m.Operation {
 		if a.Name == "printer-uri" && len(a.Values) > 0 {
 			if p, err := url.Parse(a.Values[0].V.String()); err == nil {
-				return u.Alias("/" + strings.Trim(p.Path, "/"))
+				return u.Alias(u.UpstreamPath("/" + strings.Trim(p.Path, "/")))
 			}
 		}
 	}

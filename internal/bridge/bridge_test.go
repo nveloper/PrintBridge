@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -103,6 +104,7 @@ func (f *fakePrinter) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		pa.Add(goipp.MakeAttribute("printer-info", goipp.TagText, goipp.String(info)))
 		pa.Add(goipp.MakeAttribute("printer-make-and-model", goipp.TagText, goipp.String("Epson L3200 Series")))
+		pa.Add(goipp.MakeAttribute("printer-name", goipp.TagName, goipp.String("Test")))
 		pa.Add(goipp.MakeAttribute("printer-uuid", goipp.TagURI, goipp.String("urn:uuid:1234")))
 		pa.Add(goipp.MakeAttribute("printer-icons", goipp.TagURI, goipp.String("http://cups-host:631/icons/Test.png")))
 		pa.Add(goipp.MakeAttribute("printer-more-info", goipp.TagURI, goipp.String("https://example.com/elsewhere")))
@@ -743,5 +745,64 @@ func TestRelayUUID(t *testing.T) {
 		"ipp://relay.local:631/printers/Test", nil, false)
 	if got := attrMap(rm.Printer)["printer-uuid"]; got[0] != "urn:uuid:1234" {
 		t.Errorf("server printer-uuid = %v", got)
+	}
+}
+
+func TestHiddenQueueNames(t *testing.T) {
+	fp, up, _ := setup(t, false)
+	up.Hide = true
+	hc := NewUpstreamClient()
+	if _, err := up.Queues(context.Background(), hc); err != nil {
+		t.Fatal(err)
+	}
+	// Without an alias the print server's description names it.
+	if got := up.LocalPath("/printers/Test"); got != "/printers/Test_Printer" {
+		t.Errorf("local path without alias = %q", got)
+	}
+	up.Names = map[string]string{"/printers/Test": "Vault Print"}
+	if got := up.LocalPath("/printers/Test"); got != "/printers/Vault_Print" {
+		t.Fatalf("local path = %q", got)
+	}
+	for in, want := range map[string]string{
+		"/printers/vault_print": "/printers/Test", "/icons/Vault_Print.png": "/icons/Test.png",
+		"/printers/Other": "/printers/Other", "/admin": "/admin",
+	} {
+		if got := up.UpstreamPath(in); got != want {
+			t.Errorf("UpstreamPath(%s) = %s, want %s", in, got, want)
+		}
+	}
+
+	relay := NewRelay(up, 631, false, hc)
+	relay.Advertises = true
+	rs := httptest.NewServer(relay)
+	defer rs.Close()
+	rm, _ := ippPost(t, rs.URL+"/printers/Vault_Print", "relay.local:631", goipp.OpGetPrinterAttributes,
+		"ipp://relay.local:631/printers/Vault_Print", nil, false)
+	if want := up.base.String() + "/printers/Test"; fp.gotURI != want {
+		t.Errorf("upstream got %s, want %s", fp.gotURI, want)
+	}
+	for _, a := range rm.Printer {
+		for _, v := range a.Values {
+			if strings.Contains(v.V.String(), "Test") && !strings.Contains(v.V.String(), "Test Printer") {
+				t.Errorf("%s leaks the queue name: %s", a.Name, v.V)
+			}
+		}
+	}
+	got := attrMap(rm.Printer)
+	if got["printer-name"][0] != "Vault_Print" || got["printer-icons"][0] != "http://relay.local:631/icons/Vault_Print.png" {
+		t.Errorf("printer-name %v, icons %v", got["printer-name"], got["printer-icons"])
+	}
+	txt := strings.Join(TXT(&Info{MakeModel: "x"}, up.LocalPath("/printers/Test"), false, "relay.local:631"), " ")
+	if !strings.Contains(txt, "rp=printers/Vault_Print") || strings.Contains(txt, "Test") {
+		t.Errorf("TXT: %s", txt)
+	}
+
+	page := up.hideHTML([]byte(`<a href="/printers/Test">Test</a> <input name="PRINTER_NAME" value="Test"> TestPrinter Tests`))
+	if string(page) != `<a href="/printers/Vault_Print">Vault_Print</a> <input name="PRINTER_NAME" value="Vault_Print"> TestPrinter Tests` {
+		t.Errorf("page: %s", page)
+	}
+	q := url.Values{"PRINTER_NAME": {"Vault_Print"}, "OP": {"start-printer"}, "uri": {"/printers/Vault_Print"}}
+	if !up.revealQuery(q) || q.Get("PRINTER_NAME") != "Test" || q.Get("uri") != "/printers/Test" || q.Get("OP") != "start-printer" {
+		t.Errorf("query: %v", q)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -192,6 +193,25 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
+	// Local queue names back to the print server's (see hide.go).
+	if r.up.Hide {
+		req.URL.Path, req.URL.RawPath = r.up.UpstreamPath(req.URL.Path), ""
+		if q := req.URL.Query(); r.up.revealQuery(q) {
+			req.URL.RawQuery = q.Encode()
+		}
+		if !isIPP && req.Method == http.MethodPost && strings.HasPrefix(req.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+			b, err := io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20))
+			if err != nil {
+				http.Error(w, "form too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			if f, err := url.ParseQuery(string(b)); err == nil && r.up.revealQuery(f) {
+				b = []byte(f.Encode())
+			}
+			req.Body, req.ContentLength = io.NopCloser(bytes.NewReader(b)), int64(len(b))
+		}
+	}
+
 	body, length := io.Reader(req.Body), req.ContentLength
 	var op goipp.Op
 	var alias, printerURI string
@@ -209,6 +229,7 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 		op = goipp.Op(msg.Code)
 		alias = r.up.aliasFor(&msg)
+		r.up.revealNames(&msg)
 		if v := attrMap(msg.Operation)["printer-uri"]; len(v) > 0 {
 			printerURI = v[0]
 		}
@@ -299,6 +320,7 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		if r.Advertises {
 			r.up.relocateUUIDs(&rmsg)
 		}
+		r.up.hideNames(&rmsg)
 		rhead, err := rmsg.EncodeBytes()
 		if err != nil {
 			http.Error(w, "cannot re-encode upstream response", http.StatusBadGateway)
@@ -328,6 +350,9 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		page = r.rewriteHTML(page, host)
+		if r.up.Hide {
+			page = r.up.hideHTML(page)
+		}
 		if r.Theme {
 			nav := strings.ReplaceAll(navHTML(req.URL.Path, r.scan != nil), "$", "$$")
 			page = navRe.ReplaceAll(page, []byte("${1}"+nav+"${2}"))

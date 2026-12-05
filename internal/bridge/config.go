@@ -68,6 +68,12 @@ type Upstream struct {
 
 	mu    sync.RWMutex
 	hosts map[string]bool // hostnames the upstream uses for itself in URIs
+
+	// Hide publishes the queues under local names (see hide.go); set
+	// on a relay, which announces them on a network of its own.
+	Hide   bool              `toml:"-"`
+	queues []string          // queue paths, as last listed
+	infos  map[string]string // queue path -> printer-info, as last seen
 }
 
 // LoadConfig reads and validates a configuration file.
