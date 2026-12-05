@@ -1,0 +1,48 @@
+# Builds PrintBridge for the usual SBC and server architectures on every
+# push to the default branch and publishes the result as the rolling
+# "latest" release, which install.sh downloads.
+name: release
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # Other branches are only built and tested.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./... && go test ./...
+      - name: Build
+        run: |
+          set -eu
+          mkdir dist
+          for target in amd64 arm64 arm:7 arm:6; do
+            arch=${target%%:*}; arm=${target#*:}
+            name=printbridge-linux-$arch
+            [ "$arch" = arm ] && name=printbridge-linux-armv$arm
+            dir=dist/$name
+            mkdir -p "$dir"
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOARM=$([ "$arch" = arm ] && echo "$arm") \
+              go build -trimpath -ldflags "-s -w" -o "$dir/printbridge" ./cmd/printbridge
+            cp -r deploy README.md "$dir/"
+            tar -C dist -czf "dist/$name.tar.gz" "$name"
+          done
+          cp install.sh dist/
+          (cd dist && sha256sum *.tar.gz install.sh > SHA256SUMS)
+      - name: Publish the "latest" release
+        if: github.ref_name == github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest dist/*.tar.gz dist/install.sh dist/SHA256SUMS \
+            --target "$GITHUB_SHA" --title "Latest build" \
+            --notes "Built from $GITHUB_SHA. Install with install.sh (see README)."

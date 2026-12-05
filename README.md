@@ -32,6 +32,28 @@ CUPS에 큐를 추가하고 공유하면 30초 안에 망 B에도 나타난다.
 printbridge는 프린터 언어를 전혀 모른다. 업스트림이 IPP를 말하기만 하면 되므로
 `ipp-usb`가 노출하는 드라이버리스 프린터도 `printers = ["ipp/print"]`로 지정하면 된다.
 
+## 설치
+
+기본 브랜치에 푸시할 때마다 GitHub Actions가 `amd64`, `arm64`, `armv7`, `armv6`용 바이너리를 빌드해
+**latest** 릴리스에 올린다. 장비에서는 `install.sh`로 설치하며, 다시 실행하면 업데이트된다(설정은 유지).
+
+저장소가 비공개이므로 이 저장소를 읽을 수 있는 GitHub 토큰이 필요하다
+(Fine-grained token, 이 저장소에 *Contents: Read-only*).
+
+```sh
+export GITHUB_TOKEN=github_pat_...
+curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github.raw" \
+  https://api.github.com/repos/StaticDoDoubleG/PrintBridge/contents/install.sh -o install.sh
+
+sudo -E sh install.sh sbc --allow 10.8.0.0/24   # 프린터가 연결된 SBC
+sudo -E sh install.sh relay                      # 원격 망의 LXC/VM
+```
+
+`sbc`는 CUPS·드라이버·SANE을 설치하고 `deploy/sbc-setup.sh`로 프린터 큐를 만든다(뒤의 옵션이 그대로 전달된다).
+처음 설치하면 `/etc/printbridge/config.toml`에 예시 설정이 깔리므로 주소와 인터페이스를 고친 뒤
+`printbridge -config /etc/printbridge/config.toml -probe`로 확인하고 `systemctl start printbridge`로 시작한다.
+배포 파일은 `/usr/share/printbridge/`에 함께 설치된다.
+
 ## 1. SBC (CUPS) 설정
 
 드라이버는 PrintBridge에 들어 있지 않다. 프린터별 드라이버는 SBC의 CUPS에만 설치하며,
